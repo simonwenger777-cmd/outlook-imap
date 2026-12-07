@@ -268,13 +268,13 @@ PAGE = """
           flex: 1;
           min-height: 0;
           display: grid;
-          grid-template-columns: repeat(5, minmax(0, 1fr));
-          grid-template-rows: auto repeat(4, minmax(0, 1fr));
+          grid-template-columns: repeat(4, minmax(0, 1fr));
+          grid-template-rows: auto repeat(5, minmax(0, 1fr));
           gap: 9px;
           overflow: hidden;
         }
         section.box:has(article.mail):has(.notion-count) {
-          grid-template-rows: auto auto repeat(4, minmax(0, 1fr));
+          grid-template-rows: auto auto repeat(5, minmax(0, 1fr));
         }
         section.box:has(article.mail) > .box-head,
         section.box:has(article.mail) > .notion-count,
