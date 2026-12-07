@@ -404,7 +404,13 @@ PAGE = """
         p.empty { margin: 8px 4px; color: var(--text-muted); }
         .tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
         .tools button.submit { margin-top: 0; }
-        button.refresh { margin-top: 0; white-space: nowrap; }
+        button.refresh {
+          margin-top: 0;
+          white-space: nowrap;
+          background: #2f6fed;
+          color: #fff;
+        }
+        button.refresh:hover:not(:disabled) { background: #4b82f3; }
         .pager {
           position: fixed;
           left: 50%;
