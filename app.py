@@ -375,12 +375,11 @@ PAGE = """
           gap: 2px 6px;
           overflow: hidden;
           box-shadow: var(--rim);
-          transition: border-color 0.18s ease, background-color 0.18s ease, transform 0.16s ease;
+          transition: border-color 0.18s ease, background-color 0.18s ease;
         }
         article.mail:hover {
           border-color: rgba(255, 255, 255, 0.18);
           background: rgba(255, 255, 255, 0.06);
-          transform: translateY(-1px);
         }
         article.notion {
           border-color: rgba(245, 130, 32, 0.36);
@@ -578,8 +577,7 @@ PAGE = """
           content: "";
           position: fixed;
           inset: 0;
-          background: rgba(7, 7, 9, 0.78);
-          backdrop-filter: blur(8px);
+          background: rgba(7, 7, 9, 0.92);
           z-index: 40;
         }
         details[open] summary {
@@ -605,14 +603,14 @@ PAGE = """
           border: 1px solid var(--border-strong);
           border-radius: 24px;
           box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
+          filter: none;
         }
         iframe.letter, pre.body {
           width: 100%;
-          min-height: 240px;
-          border: 1px solid var(--border);
-          border-radius: 22px;
+          height: 0;
+          min-height: 0;
+          border: 0;
           background: #fff;
-          filter: grayscale(1);
         }
         pre.body {
           background: #141417;
@@ -746,7 +744,7 @@ PAGE = """
           <span class="when-open" data-i18n="collapse">{{ t.collapse }}</span>
         </summary>
         {% if msg.html %}
-        <iframe class="letter" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" srcdoc="{{ msg.html }}" onload="fitFrame(this)"></iframe>
+        <iframe class="letter" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" srcdoc="{{ msg.html }}"></iframe>
         {% else %}
         <pre class="body">{{ msg.text }}</pre>
         {% endif %}
@@ -777,14 +775,6 @@ PAGE = """
   {% endfor %}
 </main>
 <script>
-function fitFrame(frame) {
-  try {
-    const doc = frame.contentDocument;
-    if (!doc) return;
-    const height = Math.max(doc.documentElement.scrollHeight, doc.body ? doc.body.scrollHeight : 0, 220);
-    frame.style.height = (height + 28) + "px";
-  } catch (err) {}
-}
 async function copyCode(btn) {
   const code = btn.dataset.code || "";
   try {
