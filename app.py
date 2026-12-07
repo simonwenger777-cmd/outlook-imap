@@ -661,13 +661,14 @@ PAGE = """
           color: var(--accent-soft);
         }
         button.chip .chip-action {
-          background: var(--accent);
-          color: var(--accent-ink);
+          background: #2f6fed;
+          color: #fff;
           border-radius: 999px;
           padding: 3px 8px;
           font-size: 0.67rem;
           font-weight: 700;
         }
+        button.chip:hover .chip-action { background: #4b82f3; }
         button.chip.copied {
           background: var(--accent);
           border-color: var(--accent);
