@@ -23,7 +23,7 @@ from urllib.parse import quote
 import psycopg
 import requests
 from cryptography.fernet import Fernet, InvalidToken
-from flask import Flask, Response, g, make_response, render_template_string, request, url_for
+from flask import Flask, Response, g, make_response, redirect, render_template_string, request, url_for
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 app = Flask(__name__)
@@ -2210,6 +2210,9 @@ def imap_idle(imap, timeout):
         imap.send(b"DONE\r\n")
         while True:
             line = imap.readline()
+            count = exists_count(line)
+            if count is not None:
+                result = count
             if not line or line.startswith(tag):
                 break
     except Exception:
@@ -2228,38 +2231,53 @@ def publish_new_mail(imap, account, last, count, lang):
     return count
 
 
-def idle_inbox(imap, account, events, stop, lang):
-    status, data = imap.select("INBOX", readonly=True)
+def idle_box(imap, account, events, stop, lang, junk=False):
+    mailbox = "INBOX"
+    if junk:
+        names = [name for name, is_junk in listed_mailboxes(imap) if is_junk]
+        if not names:
+            return False
+        mailbox = names[0]
+    status, data = imap.select(mailbox, readonly=True)
     if status != "OK":
-        return
-    if b"IDLE" not in getattr(imap, "capabilities", ()):
-        return
+        return not junk
     last = mailbox_count(data)
     while not stop.is_set():
         result = imap_idle(imap, 25)
         if stop.is_set() or result == "dead":
-            return
+            return True
         if not isinstance(result, int):
             continue
         for event in publish_new_mail(imap, account, last, result, lang):
             events.put(event)
         last = result
+    return True
 
 
-def watch_account(account, events, stop, lang):
+def watch_box(account, events, stop, lang, junk=False):
     while not stop.is_set():
         imap = None
         try:
             imap = open_outlook_imap(account)
             if imap is None:
                 return
-            idle_inbox(imap, account, events, stop, lang)
+            if not idle_box(imap, account, events, stop, lang, junk):
+                return
         except Exception:
             pass
         finally:
             close_imap(imap)
         if stop.wait(15):
             return
+
+
+def watch_account(account, events, stop, lang):
+    threading.Thread(
+        target=watch_box, args=(account, events, stop, lang, False), daemon=True
+    ).start()
+    threading.Thread(
+        target=watch_box, args=(account, events, stop, lang, True), daemon=True
+    ).start()
 
 
 @app.get("/health")
@@ -2285,6 +2303,7 @@ def read_code_stream():
             threading.Thread(
                 target=watch_account, args=(account, events, stop, lang), daemon=True
             ).start()
+        yield ":" + (" " * 2048) + "\n\n"
         yield "retry: 15000\n\n"
         try:
             while True:
@@ -2300,7 +2319,11 @@ def read_code_stream():
     return Response(
         generate(),
         mimetype="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        },
     )
 
 
@@ -2314,6 +2337,9 @@ def index():
         if request.method == "POST":
             accounts_text = request.form.get("accounts") or ""
             lines = valid_lines(accounts_text)
+            token = publish_lines(lines) if lines else ""
+            if token:
+                return redirect(url_for("read_code", uuid=token))
             results = load_results(lines)
     except Exception:
         results = []
