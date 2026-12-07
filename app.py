@@ -229,6 +229,26 @@ PAGE = """
           border-radius: 28px;
           padding: 14px 16px;
         }
+        form.panel {
+          align-self: flex-start;
+          width: min(380px, 100%);
+          flex: none;
+          padding: 8px;
+          border-radius: 16px;
+          display: flex;
+          flex-direction: column;
+          gap: 6px;
+        }
+        form.panel textarea {
+          min-height: 42px;
+          max-height: 72px;
+          padding: 8px 10px;
+          border-radius: 12px;
+          font-size: 12px;
+          line-height: 1.35;
+        }
+        form.panel .tools { margin-top: 0; }
+        form.panel button.submit { margin-top: 0; padding: 5px 12px; }
         section.box { margin-top: 0; }
         section.box:not(:has(article.mail)):not(:has(p.empty)) {
           display: flex;
@@ -321,7 +341,7 @@ PAGE = """
         .letter-hold { display: none; }
         textarea {
           width: 100%;
-          min-height: 120px;
+          min-height: 42px;
           border: 1px solid var(--border);
           border-radius: 22px;
           background: var(--surface-2);
