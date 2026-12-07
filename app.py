@@ -519,23 +519,23 @@ PAGE = """
         }
         article.mail:has(.codes) {
           display: grid;
-          grid-template-columns: auto minmax(0, 1fr);
+          grid-template-columns: minmax(0, 1fr) auto;
           align-content: center;
           align-items: center;
           column-gap: 8px;
           row-gap: 3px;
         }
         article.mail:has(.codes) .codes {
-          grid-column: 1;
+          grid-column: 2;
           grid-row: 1 / span 4;
           flex-direction: column;
-          align-items: flex-start;
+          align-items: flex-end;
           justify-content: center;
         }
         article.mail:has(.codes) .who,
         article.mail:has(.codes) h3,
         article.mail:has(.codes) .preview {
-          grid-column: 2;
+          grid-column: 1;
           min-width: 0;
         }
         article.mail:hover,
