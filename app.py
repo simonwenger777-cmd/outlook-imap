@@ -517,26 +517,9 @@ PAGE = """
           cursor: pointer;
           transition: border-color 0.18s ease, background-color 0.18s ease;
         }
-        article.mail:has(.codes) {
-          display: grid;
-          grid-template-columns: minmax(0, 1fr) auto;
-          align-content: center;
-          align-items: center;
-          column-gap: 8px;
-          row-gap: 3px;
-        }
         article.mail:has(.codes) .codes {
-          grid-column: 2;
-          grid-row: 1 / span 4;
-          flex-direction: column;
-          align-items: flex-end;
-          justify-content: center;
-        }
-        article.mail:has(.codes) .who,
-        article.mail:has(.codes) h3,
-        article.mail:has(.codes) .preview {
-          grid-column: 1;
-          min-width: 0;
+          justify-content: flex-end;
+          flex: none;
         }
         article.mail:hover,
         article.mail.selected {
