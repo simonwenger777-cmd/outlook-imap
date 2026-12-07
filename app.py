@@ -1022,6 +1022,34 @@ function addLiveCard(msg) {
   mailPage = 0;
   showMailPage();
   showLetter(article);
+  playArrive();
+}
+let audioCtx = null;
+function unlockAudio() {
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return;
+  if (!audioCtx) audioCtx = new Ctx();
+  if (audioCtx.state === "suspended") audioCtx.resume();
+}
+document.addEventListener("pointerdown", unlockAudio);
+function playArrive() {
+  unlockAudio();
+  if (!audioCtx || audioCtx.state !== "running") return;
+  const now = audioCtx.currentTime;
+  [740, 988].forEach(function (freq, index) {
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = "sine";
+    osc.frequency.value = freq;
+    const start = now + index * 0.11;
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(0.18, start + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.16);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(start);
+    osc.stop(start + 0.17);
+  });
 }
 if (document.body.dataset.stream && window.EventSource) {
   const source = new EventSource("/read_code/stream?uuid=" + encodeURIComponent(document.body.dataset.stream));
@@ -2230,7 +2258,7 @@ def publish_new_mail(imap, account, last, count, lang):
     with app.app_context():
         g.lang = lang
         for message in fetch_ids(imap, numbers):
-            yield message_event(account, present_message(message))
+            yield message_event(account, message)
     return count
 
 
