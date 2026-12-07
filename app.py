@@ -517,6 +517,27 @@ PAGE = """
           cursor: pointer;
           transition: border-color 0.18s ease, background-color 0.18s ease;
         }
+        article.mail:has(.codes) {
+          display: grid;
+          grid-template-columns: auto minmax(0, 1fr);
+          align-content: center;
+          align-items: center;
+          column-gap: 8px;
+          row-gap: 3px;
+        }
+        article.mail:has(.codes) .codes {
+          grid-column: 1;
+          grid-row: 1 / span 4;
+          flex-direction: column;
+          align-items: flex-start;
+          justify-content: center;
+        }
+        article.mail:has(.codes) .who,
+        article.mail:has(.codes) h3,
+        article.mail:has(.codes) .preview {
+          grid-column: 2;
+          min-width: 0;
+        }
         article.mail:hover,
         article.mail.selected {
           border-color: rgba(255, 255, 255, 0.72);
@@ -639,7 +660,9 @@ PAGE = """
           font: inherit;
           cursor: pointer;
           flex: none;
-          transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+          max-width: 100%;
+          min-width: 0;
+          transition: background-color 0.15s ease, border-color 0.15s ease;
         }
         button.chip:hover {
           border-color: var(--accent);
