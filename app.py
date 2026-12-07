@@ -3,10 +3,14 @@
 import base64
 import email
 import imaplib
+import json
 import os
 import poplib
 import re
+import threading
+from pathlib import Path
 import time
+import uuid
 import zlib
 from datetime import datetime, timedelta, timezone
 from email.header import decode_header
@@ -14,6 +18,7 @@ from email.utils import parseaddr, parsedate_to_datetime
 from html import unescape
 from urllib.parse import quote
 
+import psycopg
 import requests
 from cryptography.fernet import Fernet, InvalidToken
 from flask import Flask, g, make_response, render_template_string, request, url_for
@@ -105,6 +110,11 @@ GRAPH_PREVIEW = "id,parentFolderId,from,subject,receivedDateTime,bodyPreview,int
 FATAL_TOKEN_ERRORS = {"invalid_grant", "interaction_required", "invalid_client"}
 MAX_ACCOUNTS = 5
 MAX_MESSAGES = 12
+LINK_ID = re.compile(
+    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+    re.I,
+)
+STORE_LOCK = threading.Lock()
 HTTP = requests.Session()
 
 PAGE = """
@@ -935,12 +945,14 @@ def read_mailbox(imap, mailbox, recent_limit, window):
     if status != "OK":
         return []
     count = mailbox_count(data)
-    if count <= 0:
+    if count <= 0 and window > 0:
         count = len(search_ids(imap, "ALL"))
-    notion = notion_ids_in_window(imap, count, window)
-    searched = search_ids(imap, "OR", "FROM", "notion", "SUBJECT", "notion")
-    if len(searched) <= 25:
-        notion.extend(searched)
+    notion = []
+    if window > 0:
+        notion = notion_ids_in_window(imap, count, window)
+        searched = search_ids(imap, "OR", "FROM", "notion", "SUBJECT", "notion")
+        if len(searched) <= 25:
+            notion.extend(searched)
     recent = []
     if recent_limit and count:
         start = max(1, count - recent_limit + 1)
@@ -1137,22 +1149,25 @@ def graph_one(token, message_id):
     return data
 
 
-def graph_messages(token, limit):
+def graph_messages(token, limit, quick=False):
     inbox_folder = graph_get(token, "/me/mailFolders/inbox", {"$select": "id"})
     if inbox_folder is None:
         return None
     inbox_id = inbox_folder.get("id")
     junk_id = (graph_get(token, "/me/mailFolders/junkemail", {"$select": "id"}) or {}).get("id")
-    archive_id = (graph_get(token, "/me/mailFolders/archive", {"$select": "id"}) or {}).get("id")
+    archive_id = None if quick else (graph_get(token, "/me/mailFolders/archive", {"$select": "id"}) or {}).get("id")
     inbox_items = graph_list(token, "inbox", limit, True)
     if inbox_items is None:
         return None
     junk_items = graph_list(token, "junkemail", limit, True) or []
     extras = []
+    if quick:
+        archive_id = None
     if archive_id:
         extras.extend(graph_list(token, "archive", 40, False) or [])
     other = 0
-    for folder in (graph_get(token, "/me/mailFolders", {"$top": "40", "$select": "id,displayName"}) or {}).get("value") or []:
+    folders = [] if quick else (graph_get(token, "/me/mailFolders", {"$top": "40", "$select": "id,displayName"}) or {}).get("value") or []
+    for folder in folders:
         folder_id = folder.get("id")
         if not folder_id or folder_id in {inbox_id, junk_id, archive_id}:
             continue
@@ -1188,19 +1203,20 @@ def graph_messages(token, limit):
         add(item, False)
     for item in junk_items:
         add(item, True)
-    for item in graph_search_notion(token):
-        add(item, False)
+    if not quick:
+        for item in graph_search_notion(token):
+            add(item, False)
     for item in extras:
         if looks_notion(item):
             add(item, False)
     return dedupe_messages(inbox_out), dedupe_messages(spam_out)
 
 
-def outlook_messages(account, limit):
+def outlook_messages(account, limit, quick=False):
     if account.get("live"):
         live_token = live_token_for(account)
         if live_token:
-            loaded = imap_messages(account, live_token, limit)
+            loaded = imap_messages(account, live_token, limit, quick=quick)
             if loaded is not None:
                 return loaded
             try:
@@ -1209,13 +1225,13 @@ def outlook_messages(account, limit):
                 pass
     token = access_token_for(account)
     if token:
-        loaded = imap_messages(account, token, limit)
+        loaded = imap_messages(account, token, limit, quick=quick)
         if loaded is not None:
             return loaded
     graph = graph_token_for(account)
     if graph:
         try:
-            loaded = graph_messages(graph, limit)
+            loaded = graph_messages(graph, limit, quick=quick)
         except Exception:
             loaded = None
         if loaded is not None:
@@ -1223,12 +1239,12 @@ def outlook_messages(account, limit):
     return [], []
 
 
-def imap_messages(account, token, limit):
+def imap_messages(account, token, limit, quick=False):
     auth = f"user={account['email']}\x01auth=Bearer {token}\x01\x01".encode()
     for host in OUTLOOK_HOSTS:
         imap = None
         try:
-            imap = imaplib.IMAP4_SSL(host, 993, timeout=20)
+            imap = imaplib.IMAP4_SSL(host, 993, timeout=12 if quick else 20)
             imap.authenticate("XOAUTH2", lambda _: auth)
             if getattr(imap, "sock", None) is not None:
                 imap.sock.settimeout(12)
@@ -1248,10 +1264,15 @@ def imap_messages(account, token, limit):
                 chosen.append(("Junk", True))
             inbox = []
             spam = []
-            for name, junk in chosen + others[:4]:
+            targets = chosen + others[:4]
+            if quick:
+                inbox_targets = [item for item in chosen if item[0].lower() == "inbox"][:1]
+                junk_targets = [item for item in chosen if item[1]][:1]
+                targets = inbox_targets + junk_targets
+            for name, junk in targets:
                 try:
                     recent = limit if name.lower() == "inbox" or junk else 0
-                    window = 150 if name.lower() == "inbox" or junk else 80
+                    window = 0 if quick else (150 if name.lower() == "inbox" or junk else 80)
                     messages = read_mailbox(imap, name, recent, window)
                 except Exception:
                     continue
@@ -1267,10 +1288,10 @@ def imap_messages(account, token, limit):
     return None
 
 
-def recovery_messages(account, limit):
+def recovery_messages(account, limit, timeout=25):
     imap = None
     try:
-        imap = imaplib.IMAP4_SSL(FIRSTMAIL_IMAP, 993, timeout=25)
+        imap = imaplib.IMAP4_SSL(FIRSTMAIL_IMAP, 993, timeout=timeout)
         imap.login(account["recovery_email"], account["recovery_password"])
         return read_inbox(imap, limit)
     except Exception:
@@ -1331,6 +1352,96 @@ def unseal_lines(token):
     return [line.strip() for line in text.splitlines() if line.strip()][:MAX_ACCOUNTS]
 
 
+def database_url():
+    url = (os.environ.get("DATABASE_URL") or "").strip()
+    if url.startswith("postgres://"):
+        url = "postgresql://" + url[len("postgres://"):]
+    return url
+
+
+def link_store_path():
+    return Path(os.environ.get("LINK_STORE") or "data/links.json")
+
+
+def save_payload(link_id, payload):
+    url = database_url()
+    if url:
+        with psycopg.connect(url, connect_timeout=8) as conn:
+            conn.execute(
+                "create table if not exists mailbox_links (id text primary key, payload text not null)"
+            )
+            conn.execute(
+                "insert into mailbox_links (id, payload) values (%s, %s)",
+                (link_id, payload),
+            )
+        return True
+    path = link_store_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with STORE_LOCK:
+        data = {}
+        if path.exists():
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                data = {}
+        if not isinstance(data, dict):
+            data = {}
+        data[link_id] = payload
+        path.write_text(json.dumps(data), encoding="utf-8")
+    return True
+
+
+def load_payload(link_id):
+    url = database_url()
+    if url:
+        with psycopg.connect(url, connect_timeout=8) as conn:
+            conn.execute(
+                "create table if not exists mailbox_links (id text primary key, payload text not null)"
+            )
+            row = conn.execute(
+                "select payload from mailbox_links where id = %s",
+                (link_id,),
+            ).fetchone()
+        return row[0] if row else ""
+    path = link_store_path()
+    if not path.exists():
+        return ""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    if not isinstance(data, dict):
+        return ""
+    return data.get(link_id) or ""
+
+
+def publish_lines(lines):
+    payload = seal_lines(lines)
+    if not payload:
+        return ""
+    link_id = str(uuid.uuid4())
+    try:
+        save_payload(link_id, payload)
+    except Exception:
+        return ""
+    return link_id
+
+
+def lines_for_token(token):
+    token = (token or "").strip()
+    if not token:
+        return []
+    if LINK_ID.match(token):
+        try:
+            payload = load_payload(token)
+        except Exception:
+            payload = ""
+        if not payload:
+            return []
+        return valid_lines("\n".join(unseal_lines(payload)))
+    return valid_lines("\n".join(unseal_lines(token)))
+
+
 def valid_lines(text):
     lines = []
     for line in (text or "").splitlines():
@@ -1347,7 +1458,7 @@ def valid_lines(text):
     return lines
 
 
-def load_results(lines):
+def load_results(lines, quick=False):
     results = []
     for line in lines:
         try:
@@ -1355,7 +1466,7 @@ def load_results(lines):
         except ValueError:
             continue
         try:
-            results.append(check_account(account))
+            results.append(check_account(account, quick=quick))
         except Exception:
             results.append({"email": account["email"], "messages": []})
     return results
@@ -1385,19 +1496,22 @@ def request_lang():
     return lang
 
 
-def check_account(account):
+def check_account(account, quick=False):
     inbox = []
     spam = []
     recovery = []
     try:
-        inbox, spam = outlook_messages(account, 20)
+        inbox, spam = outlook_messages(account, 5 if quick else 20, quick=quick)
         inbox = stamp(inbox, "outlook")
         spam = stamp(spam, "spam")
     except Exception:
         inbox, spam = [], []
     if account.get("recovery_email"):
         try:
-            recovery = stamp(recovery_messages(account, 8), "recovery")
+            recovery = stamp(
+                recovery_messages(account, 3 if quick else 8, timeout=10 if quick else 25),
+                "recovery",
+            )
         except Exception:
             recovery = []
     messages = dedupe_messages(inbox + spam + recovery)
@@ -1422,7 +1536,7 @@ def index():
             accounts_text = request.form.get("accounts") or ""
             lines = valid_lines(accounts_text)
             if request.form.get("action") == "link":
-                token = seal_lines(lines)
+                token = publish_lines(lines)
                 if token:
                     share_url = url_for("read_code", uuid=token, _external=True)
             else:
@@ -1439,9 +1553,9 @@ def read_code():
     lines = []
     results = []
     try:
-        lines = valid_lines("\n".join(unseal_lines(request.args.get("uuid") or "")))
+        lines = lines_for_token(request.args.get("uuid") or "")
         if lines:
-            results = load_results(lines)
+            results = load_results(lines, quick=True)
     except Exception:
         lines = []
         results = []
