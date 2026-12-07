@@ -7,6 +7,7 @@ import os
 import poplib
 import re
 import time
+import zlib
 from datetime import datetime, timedelta, timezone
 from email.header import decode_header
 from email.utils import parseaddr, parsedate_to_datetime
@@ -14,17 +15,25 @@ from html import unescape
 from urllib.parse import quote
 
 import requests
-from flask import Flask, g, make_response, render_template_string, request
+from cryptography.fernet import Fernet, InvalidToken
+from flask import Flask, g, make_response, render_template_string, request, url_for
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 app = Flask(__name__)
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
 TEXT = {
     "ru": {
         "title": "Почта",
-        "note": "С recovery: email:password:recovery email:recovery password:refresh token:client id. Без recovery: email:password:refresh token:client id. Код копируется кнопкой.",
+        "note": "С recovery: email:password:recovery email:recovery password:refresh token:client id. Без recovery: email:password:refresh token:client id. Код копируется кнопкой. «Ссылка» открывает почту без строки.",
         "placeholder": "вставьте строки аккаунтов",
         "open": "Открыть",
         "opening": "Открываем",
+        "link": "Ссылка",
+        "linking": "Делаем ссылку",
+        "link_ready": "Ссылка на почту",
+        "copy_link": "копировать ссылку",
+        "reader_note": "Эта ссылка открывает почту. Код копируется кнопкой.",
         "find": "Найти письмо, например Notion",
         "refresh": "Обновить список",
         "refreshing": "Обновляем",
@@ -41,10 +50,15 @@ TEXT = {
     },
     "en": {
         "title": "Mail",
-        "note": "With recovery: email:password:recovery email:recovery password:refresh token:client id. Without recovery: email:password:refresh token:client id. Copy a code with the button.",
+        "note": "With recovery: email:password:recovery email:recovery password:refresh token:client id. Without recovery: email:password:refresh token:client id. Copy a code with the button. Link opens the mailbox without the account line.",
         "placeholder": "paste account lines",
         "open": "Open",
         "opening": "Opening",
+        "link": "Link",
+        "linking": "Making link",
+        "link_ready": "Mailbox link",
+        "copy_link": "copy link",
+        "reader_note": "This link opens the mailbox. Copy a code with the button.",
         "find": "Find a message, for example Notion",
         "refresh": "Refresh list",
         "refreshing": "Refreshing",
@@ -100,6 +114,7 @@ PAGE = """
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
+  <meta name="referrer" content="no-referrer">
   <title>{{ t.title }}</title>
   <style>
     :root { color-scheme: light; }
@@ -153,6 +168,7 @@ PAGE = """
     h2 { margin: 2px 4px 4px; font-size: 1rem; font-weight: 600; }
     p.empty { margin: 10px 6px 4px; color: #6d6d6d; }
     .tools { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 14px; }
+    .tools button.submit { margin-top: 0; }
     input.find {
       flex: 1;
       min-width: 200px;
@@ -166,6 +182,7 @@ PAGE = """
     }
     button.refresh { margin-top: 0; white-space: nowrap; }
     input.find:focus { outline: 2px solid #2f80ed; }
+    input.link-value { background: #e6e6e6; }
     article.mail { background: #fafafa; border-radius: 26px; padding: 16px 16px 12px; margin-top: 12px; }
     article.notion { box-shadow: inset 0 0 0 2px #2f80ed; }
     .badge {
@@ -222,23 +239,41 @@ PAGE = """
     }
   </style>
 </head>
-<body data-copied="{{ t.copied }}" data-copy="{{ t['copy'] }}" data-opening="{{ t.opening }}" data-refreshing="{{ t.refreshing }}">
+<body data-copied="{{ t.copied }}" data-copy="{{ t['copy'] }}" data-opening="{{ t.opening }}" data-linking="{{ t.linking }}" data-refreshing="{{ t.refreshing }}">
 <div class="langs">
   <button type="button" class="lang{% if lang == 'ru' %} active{% endif %}" data-lang="ru">RU</button>
   <button type="button" class="lang{% if lang == 'en' %} active{% endif %}" data-lang="en">EN</button>
 </div>
 <main>
   <h1 data-i18n="title">{{ t.title }}</h1>
-  <p class="note" data-i18n="note">{{ t.note }}</p>
+  <p class="note" data-i18n="{% if reader %}reader_note{% else %}note{% endif %}">{% if reader %}{{ t.reader_note }}{% else %}{{ t.note }}{% endif %}</p>
+  {% if show_form %}
   <form class="panel" method="post" id="mail-form">
     <input type="hidden" name="lang" value="{{ lang }}">
     <textarea id="accounts" name="accounts" data-i18n-placeholder="placeholder" placeholder="{{ t.placeholder }}" required>{{ accounts }}</textarea>
-    <button class="submit" type="submit" data-i18n="open">{{ t.open }}</button>
+    <div class="tools">
+      <button class="submit" type="submit" name="action" value="open" data-i18n="open">{{ t.open }}</button>
+      <button class="submit" type="submit" name="action" value="link" data-i18n="link">{{ t.link }}</button>
+    </div>
   </form>
-  {% if results %}
+  {% endif %}
+  {% if share_url %}
+  <section class="box">
+    <h2 data-i18n="link_ready">{{ t.link_ready }}</h2>
+    <div class="tools">
+      <input class="find link-value" readonly value="{{ share_url }}">
+      <button type="button" class="submit refresh" data-code="{{ share_url }}" data-i18n="copy_link" onclick="copyCode(this)">{{ t.copy_link }}</button>
+    </div>
+  </section>
+  {% endif %}
+  {% if results or reader %}
   <div class="tools">
     <input id="find" class="find" type="search" data-i18n-placeholder="find" placeholder="{{ t.find }}">
-    <button class="submit refresh" type="submit" form="mail-form" data-i18n="refresh">{{ t.refresh }}</button>
+    {% if reader %}
+    <button type="button" class="submit refresh" id="reload-mail" data-i18n="refresh">{{ t.refresh }}</button>
+    {% elif show_form %}
+    <button class="submit refresh" type="submit" form="mail-form" name="action" value="open" data-i18n="refresh">{{ t.refresh }}</button>
+    {% endif %}
   </div>
   {% endif %}
   {% macro letters(items) %}
@@ -313,14 +348,19 @@ async function copyCode(btn) {
     document.execCommand("copy");
     area.remove();
   }
-  const action = btn.querySelector(".chip-action");
-  const labels = document.body.dataset;
+  const labelNode = btn.querySelector(".chip-action") || btn;
+  const key = labelNode.dataset.i18n || "copy";
+  const pack = currentPack();
   btn.classList.add("copied");
-  action.textContent = labels.copied;
+  labelNode.textContent = pack.copied;
   setTimeout(() => {
     btn.classList.remove("copied");
-    action.textContent = labels.copy;
+    labelNode.textContent = currentPack()[key] || currentPack().copy;
   }, 1400);
+}
+function currentPack() {
+  const lang = document.documentElement.lang || "ru";
+  return I18N[lang] || I18N.ru;
 }
 const find = document.getElementById("find");
 if (find) {
@@ -331,14 +371,27 @@ if (find) {
     });
   });
 }
-document.getElementById("mail-form").addEventListener("submit", function (event) {
-  document.querySelectorAll("button.submit").forEach(function (button) {
-    button.disabled = true;
+const mailForm = document.getElementById("mail-form");
+if (mailForm) {
+  mailForm.addEventListener("submit", function (event) {
+    document.querySelectorAll("button.submit").forEach(function (button) {
+      button.disabled = true;
+    });
+    const labels = document.body.dataset;
+    const clicked = event.submitter;
+    if (!clicked) return;
+    if (clicked.value === "link") clicked.textContent = labels.linking;
+    else clicked.textContent = clicked.classList.contains("refresh") ? labels.refreshing : labels.opening;
   });
-  const labels = document.body.dataset;
-  const clicked = event.submitter;
-  if (clicked) clicked.textContent = clicked.classList.contains("refresh") ? labels.refreshing : labels.opening;
-});
+}
+const reloadMail = document.getElementById("reload-mail");
+if (reloadMail) {
+  reloadMail.addEventListener("click", function () {
+    reloadMail.disabled = true;
+    reloadMail.textContent = document.body.dataset.refreshing;
+    location.reload();
+  });
+}
 const I18N = {{ texts|tojson }};
 function applyLang(lang) {
   const pack = I18N[lang] || I18N.ru;
@@ -368,6 +421,7 @@ function applyLang(lang) {
   document.body.dataset.copied = pack.copied;
   document.body.dataset.copy = pack.copy;
   document.body.dataset.opening = pack.opening;
+  document.body.dataset.linking = pack.linking;
   document.body.dataset.refreshing = pack.refreshing;
   document.querySelectorAll("button.lang").forEach(function (item) {
     item.classList.toggle("active", item.dataset.lang === lang);
@@ -1233,6 +1287,90 @@ def by_date(messages):
     return sorted(messages, key=lambda item: item.get("date") or "", reverse=True)
 
 
+def link_box():
+    key = (os.environ.get("LINK_KEY") or "").strip().encode()
+    if not key:
+        return None
+    try:
+        return Fernet(key)
+    except (ValueError, TypeError):
+        return None
+
+
+def seal_lines(lines):
+    box = link_box()
+    if box is None or not lines:
+        return ""
+    payload = zlib.compress("\n".join(lines).encode("utf-8"), 9)
+    return box.encrypt(payload).decode("ascii")
+
+
+def unseal_lines(token):
+    box = link_box()
+    if box is None or not token:
+        return []
+    try:
+        raw = zlib.decompress(box.decrypt(token.encode("ascii")))
+        text = raw.decode("utf-8")
+    except (InvalidToken, ValueError, zlib.error, UnicodeError):
+        return []
+    return [line.strip() for line in text.splitlines() if line.strip()][:MAX_ACCOUNTS]
+
+
+def valid_lines(text):
+    lines = []
+    for line in (text or "").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            parse_account(line)
+        except ValueError:
+            continue
+        lines.append(line)
+        if len(lines) >= MAX_ACCOUNTS:
+            break
+    return lines
+
+
+def load_results(lines):
+    results = []
+    for line in lines:
+        try:
+            account = parse_account(line)
+        except ValueError:
+            continue
+        try:
+            results.append(check_account(account))
+        except Exception:
+            results.append({"email": account["email"], "messages": []})
+    return results
+
+
+def page_response(lang, accounts_text, results, share_url, show_form, reader):
+    response = make_response(render_template_string(
+        PAGE,
+        accounts=accounts_text,
+        results=results,
+        lang=lang,
+        t=TEXT[lang],
+        texts=TEXT,
+        share_url=share_url,
+        show_form=show_form,
+        reader=reader,
+    ))
+    response.set_cookie("lang", lang, max_age=60 * 60 * 24 * 365, samesite="Lax")
+    return response
+
+
+def request_lang():
+    lang = request.values.get("lang") or request.cookies.get("lang") or "ru"
+    if lang not in TEXT:
+        lang = "ru"
+    g.lang = lang
+    return lang
+
+
 def check_account(account):
     inbox = []
     spam = []
@@ -1261,32 +1399,41 @@ def health():
 
 @app.route("/", methods=["GET", "POST"])
 def index():
-    lang = request.values.get("lang") or request.cookies.get("lang") or "ru"
-    if lang not in TEXT:
-        lang = "ru"
-    g.lang = lang
+    lang = request_lang()
     accounts_text = ""
     results = []
+    share_url = ""
     try:
         if request.method == "POST":
             accounts_text = request.form.get("accounts") or ""
-            lines = [line for line in accounts_text.splitlines() if line.strip()][:MAX_ACCOUNTS]
-            for line in lines:
-                try:
-                    account = parse_account(line)
-                except ValueError:
-                    continue
-                try:
-                    results.append(check_account(account))
-                except Exception:
-                    results.append({"email": account["email"], "messages": []})
+            lines = valid_lines(accounts_text)
+            if request.form.get("action") == "link":
+                token = seal_lines(lines)
+                if token:
+                    share_url = url_for("read_code", uuid=token, _external=True)
+            else:
+                results = load_results(lines)
     except Exception:
         results = []
-    response = make_response(render_template_string(
-        PAGE, accounts=accounts_text, results=results, lang=lang, t=TEXT[lang], texts=TEXT
-    ))
-    response.set_cookie("lang", lang, max_age=60 * 60 * 24 * 365, samesite="Lax")
-    return response
+        share_url = ""
+    return page_response(lang, accounts_text, results, share_url, True, False)
+
+
+@app.get("/read_code")
+def read_code():
+    lang = request_lang()
+    lines = []
+    results = []
+    try:
+        lines = valid_lines("\n".join(unseal_lines(request.args.get("uuid") or "")))
+        if lines:
+            results = load_results(lines)
+    except Exception:
+        lines = []
+        results = []
+    if not lines:
+        return page_response(lang, "", [], "", True, False)
+    return page_response(lang, "", results, request.url, False, True)
 
 
 if __name__ == "__main__":
