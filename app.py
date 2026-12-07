@@ -785,7 +785,7 @@ PAGE = """
     {% endfor %}
   {% endmacro %}
   {% for block in results %}
-  <section class="box">
+  <section class="box" data-email="{{ block.email }}">
     <div class="box-head">
       <h2>{{ block.email }}</h2>
       {% if reader %}
@@ -931,10 +931,13 @@ if (pageNext) pageNext.addEventListener("click", function () { mailPage += 1; sh
 showMailPage();
 function addLiveCard(msg) {
   let box = null;
-  document.querySelectorAll("section.box").forEach(function (section) {
-    const title = section.querySelector(".box-head h2");
-    if (title && title.textContent === msg.email) box = section;
+  document.querySelectorAll("section.box[data-email]").forEach(function (section) {
+    if (section.dataset.email === msg.email) box = section;
   });
+  if (!box) {
+    const only = document.querySelectorAll("section.box[data-email]");
+    if (only.length === 1) box = only[0];
+  }
   if (!box) return;
   const uid = msg.uid || "";
   if (uid && box.querySelector("article[data-uid='" + CSS.escape(uid) + "']")) return;
@@ -2216,7 +2219,7 @@ def imap_idle(imap, timeout):
             if not line or line.startswith(tag):
                 break
     except Exception:
-        return "dead"
+        return result if isinstance(result, int) else "dead"
     return result
 
 
@@ -2231,47 +2234,123 @@ def publish_new_mail(imap, account, last, count, lang):
     return count
 
 
-def idle_box(imap, account, events, stop, lang, junk=False):
+def selected_count(imap, mailbox):
+    try:
+        status, data = imap.select(quote_mailbox(mailbox))
+    except (imaplib.IMAP4.error, OSError):
+        return None
+    if status != "OK":
+        return None
+    return mailbox_count(data)
+
+
+def emit_new_mail(imap, account, events, last, count, lang):
+    if not isinstance(count, int) or count <= last:
+        return last
+    try:
+        for event in publish_new_mail(imap, account, last, count, lang):
+            events.put(event)
+    except Exception as exc:
+        print(f"mail-watch fetch: {type(exc).__name__}", flush=True)
+        return last
+    return count
+
+
+def idle_box(imap, account, events, stop, lang, junk=False, start_count=0):
     mailbox = "INBOX"
     if junk:
         names = [name for name, is_junk in listed_mailboxes(imap) if is_junk]
         if not names:
-            return False
+            return False, start_count
         mailbox = names[0]
-    status, data = imap.select(mailbox, readonly=True)
-    if status != "OK":
-        return not junk
-    last = mailbox_count(data)
+    last = selected_count(imap, mailbox)
+    if last is None:
+        return not junk, start_count
+    if start_count and last > start_count:
+        last = emit_new_mail(imap, account, events, start_count, last, lang)
+    use_idle = True
     while not stop.is_set():
-        result = imap_idle(imap, 25)
-        if stop.is_set() or result == "dead":
-            return True
-        if not isinstance(result, int):
+        if use_idle:
+            result = imap_idle(imap, 20)
+            if stop.is_set():
+                return True, last
+            if result == "dead":
+                use_idle = False
+                print("mail-watch: idle unavailable", flush=True)
+            count = selected_count(imap, mailbox)
+            if count is None and isinstance(result, int):
+                count = result
+        else:
+            if stop.wait(8):
+                return True, last
+            count = selected_count(imap, mailbox)
+        if count is None:
+            return True, last
+        if count < last:
+            last = count
             continue
-        for event in publish_new_mail(imap, account, last, result, lang):
-            events.put(event)
-        last = result
-    return True
+        if count > last:
+            print(f"mail-watch: new {count - last}", flush=True)
+            last = emit_new_mail(imap, account, events, last, count, lang)
+    return True, last
 
 
 def watch_box(account, events, stop, lang, junk=False):
+    carried = 0
     while not stop.is_set():
         imap = None
         try:
             imap = open_outlook_imap(account)
             if imap is None:
                 return
-            if not idle_box(imap, account, events, stop, lang, junk):
+            again, carried = idle_box(imap, account, events, stop, lang, junk, carried)
+            if not again:
                 return
-        except Exception:
-            pass
+        except Exception as exc:
+            print(f"mail-watch: {type(exc).__name__}", flush=True)
         finally:
             close_imap(imap)
-        if stop.wait(15):
+        if stop.wait(8):
+            return
+
+
+def graph_watch(account, events, stop, lang):
+    token = graph_token_for(account)
+    if not token:
+        return
+    seen = set()
+    primed = False
+    while not stop.is_set():
+        try:
+            fresh = []
+            for folder in ("inbox", "junkemail"):
+                fresh.extend(graph_list(token, folder, 5, False) or [])
+            if not primed:
+                seen.update(item.get("id") for item in fresh if item.get("id"))
+                primed = True
+            else:
+                for item in fresh:
+                    mid = item.get("id")
+                    if not mid or mid in seen:
+                        continue
+                    seen.add(mid)
+                    full = graph_one(token, mid) or item
+                    with app.app_context():
+                        g.lang = lang
+                        events.put(message_event(account, present_graph_message(full)))
+        except Exception as exc:
+            print(f"mail-watch graph: {type(exc).__name__}", flush=True)
+            token = graph_token_for(account)
+        if stop.wait(12):
             return
 
 
 def watch_account(account, events, stop, lang):
+    probe = open_outlook_imap(account)
+    if probe is None:
+        graph_watch(account, events, stop, lang)
+        return
+    close_imap(probe)
     threading.Thread(
         target=watch_box, args=(account, events, stop, lang, False), daemon=True
     ).start()
@@ -2283,6 +2362,10 @@ def watch_account(account, events, stop, lang):
 @app.get("/health")
 def health():
     return {"ok": True}
+
+
+def sse_event(text):
+    return text + ":" + (" " * 32768) + "\n\n"
 
 
 @app.get("/read_code/stream")
@@ -2303,16 +2386,15 @@ def read_code_stream():
             threading.Thread(
                 target=watch_account, args=(account, events, stop, lang), daemon=True
             ).start()
-        yield ":" + (" " * 2048) + "\n\n"
-        yield "retry: 15000\n\n"
+        yield sse_event("retry: 15000\n")
         try:
             while True:
                 try:
-                    item = events.get(timeout=20)
+                    item = events.get(timeout=15)
                 except Empty:
-                    yield ": ping\n\n"
+                    yield sse_event(": ping\n")
                     continue
-                yield "data: " + json.dumps(item, ensure_ascii=False) + "\n\n"
+                yield sse_event("data: " + json.dumps(item, ensure_ascii=False) + "\n")
         finally:
             stop.set()
 
@@ -2320,7 +2402,7 @@ def read_code_stream():
         generate(),
         mimetype="text/event-stream",
         headers={
-            "Cache-Control": "no-cache, no-transform",
+            "Cache-Control": "no-cache, no-store, no-transform",
             "X-Accel-Buffering": "no",
             "Connection": "keep-alive",
         },
