@@ -483,6 +483,18 @@ PAGE = """
           color: var(--text-dim);
           cursor: default;
         }
+        a.mark {
+          position: fixed;
+          right: 18px;
+          bottom: 16px;
+          z-index: 20;
+          color: var(--text-dim);
+          font-size: 0.72rem;
+          font-weight: 650;
+          letter-spacing: 0.14em;
+          text-decoration: none;
+        }
+        a.mark:hover { color: var(--text); }
         a.share {
           display: block;
           margin: 6px 4px 0;
@@ -811,6 +823,7 @@ PAGE = """
   </nav>
   {% endif %}
 </main>
+<a class="mark" href="https://funpay.com/users/16210908/" target="_blank" rel="noopener">ROLLSON</a>
 <script>
 async function copyCode(btn) {
   const code = btn.dataset.code || "";
