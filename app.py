@@ -39,7 +39,6 @@ TEXT = {
         "link_ready": "Ссылка на почту",
         "copy_link": "копировать ссылку",
         "reader_note": "Эта ссылка открывает почту. Код копируется кнопкой.",
-        "find": "Найти письмо, например Notion",
         "refresh": "Обновить список",
         "refreshing": "Обновляем",
         "copy": "копировать",
@@ -64,7 +63,6 @@ TEXT = {
         "link_ready": "Mailbox link",
         "copy_link": "copy link",
         "reader_note": "This link opens the mailbox. Copy a code with the button.",
-        "find": "Find a message, for example Notion",
         "refresh": "Refresh list",
         "refreshing": "Refreshing",
         "copy": "copy",
@@ -179,20 +177,7 @@ PAGE = """
     p.empty { margin: 10px 6px 4px; color: #6d6d6d; }
     .tools { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 14px; }
     .tools button.submit { margin-top: 0; }
-    input.find {
-      flex: 1;
-      min-width: 200px;
-      margin-top: 0;
-      border: 0;
-      border-radius: 999px;
-      background: #f4f4f4;
-      color: #1a1a1a;
-      padding: 12px 18px;
-      font: inherit;
-    }
     button.refresh { margin-top: 0; white-space: nowrap; }
-    input.find:focus { outline: 2px solid #2f80ed; }
-    input.link-value { background: #e6e6e6; }
     a.share {
       display: block;
       margin: 8px 4px 0;
@@ -285,7 +270,6 @@ PAGE = """
   {% endif %}
   {% if results or reader %}
   <div class="tools">
-    <input id="find" class="find" type="search" data-i18n-placeholder="find" placeholder="{{ t.find }}">
     {% if reader %}
     <button type="button" class="submit refresh" id="reload-mail" data-i18n="refresh">{{ t.refresh }}</button>
     {% elif show_form %}
@@ -295,7 +279,7 @@ PAGE = """
   {% endif %}
   {% macro letters(items) %}
     {% for msg in items %}
-    <article class="mail{% if msg.notion %} notion{% endif %}" data-find="{{ (msg.from ~ ' ' ~ msg.subject ~ ' ' ~ msg.preview ~ ' ' ~ msg.source) | lower }}">
+    <article class="mail{% if msg.notion %} notion{% endif %}">
       <div class="who">
         {% if msg.notion %}<span class="badge">Notion</span>{% endif %}
         <strong class="from">{{ msg.from_name or msg.from_addr or msg.from }}</strong>
@@ -378,15 +362,6 @@ async function copyCode(btn) {
 function currentPack() {
   const lang = document.documentElement.lang || "ru";
   return I18N[lang] || I18N.ru;
-}
-const find = document.getElementById("find");
-if (find) {
-  find.addEventListener("input", function () {
-    const query = find.value.trim().toLowerCase();
-    document.querySelectorAll("article.mail").forEach(function (card) {
-      card.hidden = Boolean(query) && !(card.dataset.find || "").includes(query);
-    });
-  });
 }
 const mailForm = document.getElementById("mail-form");
 if (mailForm) {
