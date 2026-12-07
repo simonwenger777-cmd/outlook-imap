@@ -183,6 +183,13 @@ PAGE = """
     button.refresh { margin-top: 0; white-space: nowrap; }
     input.find:focus { outline: 2px solid #2f80ed; }
     input.link-value { background: #e6e6e6; }
+    a.share {
+      display: block;
+      margin: 8px 4px 0;
+      color: #1a56c4;
+      font-weight: 650;
+      word-break: break-all;
+    }
     article.mail { background: #fafafa; border-radius: 26px; padding: 16px 16px 12px; margin-top: 12px; }
     article.notion { box-shadow: inset 0 0 0 2px #2f80ed; }
     .badge {
@@ -260,8 +267,8 @@ PAGE = """
   {% if share_url %}
   <section class="box">
     <h2 data-i18n="link_ready">{{ t.link_ready }}</h2>
+    <a class="share" href="{{ share_url }}">{{ share_url }}</a>
     <div class="tools">
-      <input class="find link-value" readonly value="{{ share_url }}">
       <button type="button" class="submit refresh" data-code="{{ share_url }}" data-i18n="copy_link" onclick="copyCode(this)">{{ t.copy_link }}</button>
     </div>
   </section>
@@ -374,11 +381,18 @@ if (find) {
 const mailForm = document.getElementById("mail-form");
 if (mailForm) {
   mailForm.addEventListener("submit", function (event) {
+    const clicked = event.submitter;
+    if (clicked && clicked.name === "action") {
+      const hidden = document.createElement("input");
+      hidden.type = "hidden";
+      hidden.name = "action";
+      hidden.value = clicked.value;
+      mailForm.appendChild(hidden);
+    }
     document.querySelectorAll("button.submit").forEach(function (button) {
       button.disabled = true;
     });
     const labels = document.body.dataset;
-    const clicked = event.submitter;
     if (!clicked) return;
     if (clicked.value === "link") clicked.textContent = labels.linking;
     else clicked.textContent = clicked.classList.contains("refresh") ? labels.refreshing : labels.opening;
