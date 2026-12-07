@@ -2341,7 +2341,7 @@ def read_code():
         results = []
     if not lines:
         return page_response(lang, "", [], "", True, False)
-    return page_response(lang, "", results, request.url, False, True, request.args.get("uuid") or "")
+    return page_response(lang, "", results, "", False, True, request.args.get("uuid") or "")
 
 
 if __name__ == "__main__":
