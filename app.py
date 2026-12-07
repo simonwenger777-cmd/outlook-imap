@@ -32,7 +32,6 @@ app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 TEXT = {
     "ru": {
         "title": "Почта",
-        "note": "С recovery: email:password:recovery email:recovery password:refresh token:client id. Без recovery: email:password:refresh token:client id. Код копируется кнопкой. «Ссылка» открывает почту без строки.",
         "placeholder": "вставьте строки аккаунтов",
         "open": "Открыть",
         "opening": "Открываем",
@@ -59,7 +58,6 @@ TEXT = {
     },
     "en": {
         "title": "Mail",
-        "note": "With recovery: email:password:recovery email:recovery password:refresh token:client id. Without recovery: email:password:refresh token:client id. Copy a code with the button. Link opens the mailbox without the account line.",
         "placeholder": "paste account lines",
         "open": "Open",
         "opening": "Opening",
@@ -645,7 +643,7 @@ PAGE = """
 </div>
 <main>
   <h1 data-i18n="title">{{ t.title }}</h1>
-  <p class="note" data-i18n="{% if reader %}reader_note{% else %}note{% endif %}">{% if reader %}{{ t.reader_note }}{% else %}{{ t.note }}{% endif %}</p>
+  {% if reader %}<p class="note" data-i18n="reader_note">{{ t.reader_note }}</p>{% endif %}
   {% if show_form %}
   <form class="panel" method="post" id="mail-form">
     <input type="hidden" name="lang" value="{{ lang }}">
