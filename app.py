@@ -2415,6 +2415,139 @@ def health():
     return {"ok": True}
 
 
+def sender_uids(data, sender):
+    blobs = []
+
+    def take(item):
+        if isinstance(item, tuple):
+            for piece in item:
+                take(piece)
+        elif isinstance(item, list):
+            for piece in item:
+                take(piece)
+        elif isinstance(item, (bytes, bytearray)):
+            blobs.append(bytes(item))
+
+    take(data)
+    needle = sender.lower().encode()
+    found = []
+    pending = None
+    for blob in blobs:
+        match = re.search(rb"UID\s+(\d+)", blob)
+        if match:
+            pending = match.group(1).decode()
+        if pending and needle in blob.lower():
+            found.append(pending)
+            pending = None
+    return list(dict.fromkeys(found))
+
+
+def delete_in_mailbox(imap, mailbox, sender):
+    try:
+        status, data = imap.select(quote_mailbox(mailbox))
+    except (imaplib.IMAP4.error, OSError):
+        return 0
+    if status != "OK" or mailbox_count(data) <= 0:
+        return 0
+    try:
+        status, fetched = imap.fetch("1:*", "(UID BODY.PEEK[HEADER.FIELDS (FROM)])")
+    except (imaplib.IMAP4.error, OSError):
+        return 0
+    if status != "OK":
+        return 0
+    uids = sender_uids(fetched, sender)
+    removed = 0
+    for start in range(0, len(uids), 40):
+        chunk = ",".join(uids[start:start + 40])
+        try:
+            status, _ = imap.uid("STORE", chunk, "+FLAGS", "\\Deleted")
+        except (imaplib.IMAP4.error, OSError):
+            continue
+        if status == "OK":
+            removed += len(uids[start:start + 40])
+    if removed:
+        try:
+            imap.expunge()
+        except (imaplib.IMAP4.error, OSError):
+            pass
+    return removed
+
+
+def delete_sender_graph(account, sender):
+    token = graph_token_for(account)
+    if not token:
+        return 0
+    removed = 0
+    headers = {"Authorization": "Bearer " + token}
+    url = GRAPH_ROOT + "/me/messages"
+    params = {
+        "$filter": "from/emailAddress/address eq '%s'" % sender,
+        "$select": "id",
+        "$top": "25",
+    }
+    while url:
+        try:
+            response = HTTP.get(url, headers=headers, params=params, timeout=40)
+        except requests.RequestException:
+            break
+        if response.status_code != 200:
+            break
+        try:
+            payload = response.json()
+        except ValueError:
+            break
+        for item in payload.get("value") or []:
+            mid = item.get("id")
+            if not mid:
+                continue
+            try:
+                result = HTTP.delete(
+                    GRAPH_ROOT + "/me/messages/" + quote(str(mid), safe=""),
+                    headers=headers,
+                    timeout=40,
+                )
+            except requests.RequestException:
+                continue
+            if result.status_code in (200, 204):
+                removed += 1
+        url = payload.get("@odata.nextLink")
+        params = None
+    return removed
+
+
+def delete_sender_mail(account, sender):
+    imap = open_outlook_imap(account)
+    if imap is None:
+        return delete_sender_graph(account, sender)
+    removed = 0
+    try:
+        if getattr(imap, "sock", None) is not None:
+            imap.sock.settimeout(60)
+        for name, junk in listed_mailboxes(imap):
+            if folder_role(name, junk) not in ("inbox", "junk", "keep"):
+                continue
+            removed += delete_in_mailbox(imap, name, sender)
+    finally:
+        close_imap(imap)
+    return removed
+
+
+@app.post("/read_code/drop")
+def drop_sender():
+    lines = lines_for_token(request.args.get("uuid") or "")
+    removed = 0
+    for line in lines:
+        try:
+            account = parse_account(line)
+        except ValueError:
+            continue
+        try:
+            removed += delete_sender_mail(account, "gigabyta104@gmail.com")
+        except Exception:
+            continue
+    return {"deleted": removed}
+
+
 def sse_event(text):
     return text + ":" + (" " * 32768) + "\n\n"
 
