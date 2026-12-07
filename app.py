@@ -128,7 +128,7 @@ PAGE = """
         :root {
           color-scheme: dark;
           --bg: #070709;
-          --surface: rgba(18, 18, 21, 0.68);
+          --surface: #141418;
           --surface-2: rgba(255, 255, 255, 0.04);
           --surface-3: rgba(255, 255, 255, 0.085);
           --border: rgba(255, 255, 255, 0.08);
@@ -146,12 +146,7 @@ PAGE = """
           height: 100dvh;
           margin: 0;
           overflow: hidden;
-          background-color: var(--bg);
-          background-image:
-            radial-gradient(ellipse 80% 50% at 50% -10%, rgba(255, 255, 255, 0.11) 0%, transparent 65%),
-            radial-gradient(ellipse 55% 45% at 12% 28%, rgba(235, 238, 245, 0.065) 0%, transparent 60%),
-            radial-gradient(ellipse 60% 50% at 88% 72%, rgba(220, 224, 232, 0.06) 0%, transparent 62%),
-            radial-gradient(ellipse 70% 45% at 30% 95%, rgba(255, 255, 255, 0.045) 0%, transparent 65%);
+          background: var(--bg);
           color: var(--text);
           font: 14px/1.4 "Segoe UI", system-ui, -apple-system, sans-serif;
           -webkit-font-smoothing: antialiased;
@@ -165,10 +160,7 @@ PAGE = """
           z-index: 10;
           padding: 4px;
           background: var(--surface);
-          backdrop-filter: blur(20px);
-          -webkit-backdrop-filter: blur(20px);
           border: 1px solid var(--border);
-          box-shadow: var(--rim), 0 8px 24px rgba(0, 0, 0, 0.45);
           border-radius: 999px;
         }
         button.lang {
@@ -227,12 +219,9 @@ PAGE = """
         }
         form.panel, section.box {
           background: var(--surface);
-          backdrop-filter: blur(22px);
-          -webkit-backdrop-filter: blur(22px);
           border: 1px solid var(--border);
           border-radius: 28px;
           padding: 14px 16px;
-          box-shadow: var(--rim), 0 18px 44px rgba(0, 0, 0, 0.5);
         }
         section.box { margin-top: 0; }
         section.box:not(:has(article.mail)):not(:has(p.empty)) {
