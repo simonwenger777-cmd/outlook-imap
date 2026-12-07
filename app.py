@@ -50,6 +50,7 @@ TEXT = {
         "expand": "Развернуть письмо",
         "collapse": "Свернуть письмо",
         "empty": "Писем нет",
+        "pick": "Выберите письмо",
         "no_subject": "(без темы)",
         "tz": "МСК",
         "outlook": "Outlook",
@@ -76,6 +77,7 @@ TEXT = {
         "expand": "Expand message",
         "collapse": "Collapse message",
         "empty": "No messages",
+        "pick": "Choose a message",
         "no_subject": "(no subject)",
         "tz": "MSK",
         "outlook": "Outlook",
@@ -263,25 +265,62 @@ PAGE = """
           margin-top: 0;
           flex: none;
         }
-        section.box:has(article.mail),
+        section.box:has(.stage),
         section.box:has(p.empty) {
           flex: 1;
           min-height: 0;
-          display: grid;
-          grid-template-columns: repeat(4, minmax(0, 1fr));
-          grid-template-rows: auto repeat(5, minmax(0, 1fr));
-          gap: 9px;
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
           overflow: hidden;
         }
-        section.box:has(article.mail):has(.notion-count) {
-          grid-template-rows: auto auto repeat(5, minmax(0, 1fr));
+        .stage {
+          flex: 1;
+          min-height: 0;
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 10px;
         }
-        section.box:has(article.mail) > .box-head,
-        section.box:has(article.mail) > .notion-count,
-        section.box:has(p.empty) > .box-head,
-        section.box:has(p.empty) > p.empty {
-          grid-column: 1 / -1;
+        .mail-list {
+          min-width: 0;
+          min-height: 0;
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          grid-template-rows: repeat(5, minmax(0, 1fr));
+          gap: 8px;
+          overflow: hidden;
         }
+        .read {
+          min-width: 0;
+          min-height: 0;
+          display: flex;
+          flex-direction: column;
+          border: 1px solid var(--border);
+          border-radius: 22px;
+          background: #101013;
+          overflow: hidden;
+        }
+        .read-empty {
+          margin: auto;
+          color: var(--text-dim);
+          font-size: 0.84rem;
+        }
+        .read-view {
+          flex: 1;
+          min-height: 0;
+          display: flex;
+        }
+        .read-view iframe.letter,
+        .read-view pre.body {
+          flex: 1;
+          width: 100%;
+          height: 100%;
+          min-height: 0;
+          border: 0;
+          border-radius: 0;
+          background: #fff;
+        }
+        .letter-hold { display: none; }
         textarea {
           width: 100%;
           min-height: 120px;
@@ -390,40 +429,23 @@ PAGE = """
           margin-top: 0;
           min-width: 0;
           min-height: 0;
-          display: grid;
-          grid-template-columns: minmax(0, 1fr) auto;
-          grid-template-rows: auto auto auto minmax(0, 1fr);
-          align-items: center;
-          gap: 2px 6px;
+          display: flex;
+          flex-direction: column;
+          justify-content: center;
+          gap: 3px;
           overflow: hidden;
           box-shadow: var(--rim);
+          cursor: pointer;
           transition: border-color 0.18s ease, background-color 0.18s ease;
         }
-        article.mail:hover {
-          border-color: rgba(255, 255, 255, 0.18);
+        article.mail:hover,
+        article.mail.selected {
+          border-color: rgba(245, 130, 32, 0.72);
           background: rgba(255, 255, 255, 0.06);
         }
         article.notion {
           border-color: rgba(245, 130, 32, 0.36);
           background: rgba(245, 130, 32, 0.045);
-        }
-        article.mail > .who,
-        article.mail > h3,
-        article.mail > .preview {
-          grid-column: 1 / -1;
-        }
-        article.mail > .codes {
-          grid-column: 1;
-          align-self: end;
-        }
-        article.mail > details {
-          grid-column: 2;
-          align-self: end;
-          justify-self: end;
-        }
-        article.mail:not(:has(.codes)) > details {
-          grid-column: 1 / -1;
-          justify-self: start;
         }
         .badge {
           background: var(--accent);
@@ -569,72 +591,6 @@ PAGE = """
           background: var(--bg);
           color: var(--accent);
         }
-        details { flex: none; }
-        details summary {
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          cursor: pointer;
-          background: var(--surface-3);
-          color: var(--text-muted);
-          border: 1px solid var(--border);
-          font-size: 0.68rem;
-          font-weight: 600;
-          border-radius: 999px;
-          padding: 4px 9px;
-          list-style: none;
-          white-space: nowrap;
-          transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
-        }
-        details summary:hover {
-          background: rgba(255, 255, 255, 0.14);
-          border-color: var(--border-strong);
-          color: var(--accent);
-        }
-        details summary::-webkit-details-marker { display: none; }
-        details .when-open { display: none; }
-        details[open] .when-open { display: inline; }
-        details[open] .when-closed { display: none; }
-        details[open]::before {
-          content: "";
-          position: fixed;
-          inset: 0;
-          background: rgba(7, 7, 9, 0.92);
-          z-index: 40;
-          cursor: pointer;
-        }
-        details[open] summary {
-          position: fixed;
-          top: 16px;
-          right: 20px;
-          z-index: 52;
-          background: var(--accent);
-          color: var(--accent-ink);
-          padding: 7px 16px;
-          font-size: 0.8rem;
-        }
-        details[open] iframe.letter,
-        details[open] pre.body {
-          position: fixed;
-          top: 68px;
-          left: 50%;
-          transform: translateX(-50%);
-          width: min(680px, calc(100vw - 48px));
-          height: min(680px, calc(100dvh - 140px)) !important;
-          max-height: calc(100dvh - 140px);
-          z-index: 50;
-          border: 1px solid var(--border-strong);
-          border-radius: 18px;
-          box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
-          filter: none;
-        }
-        iframe.letter, pre.body {
-          width: 100%;
-          height: 0;
-          min-height: 0;
-          border: 0;
-          background: #fff;
-        }
         pre.body {
           background: #141417;
           color: var(--text);
@@ -647,36 +603,10 @@ PAGE = """
         }
         @media (max-height: 760px) {
           .preview { display: none; }
-          article.mail { grid-template-rows: auto auto minmax(0, 1fr); }
         }
-        @media (max-height: 640px) {
-          section.box:has(article.mail) {
-            grid-template-rows: auto;
-            grid-auto-rows: minmax(86px, auto);
-            overflow-y: auto;
-          }
-          section.box:has(article.mail):has(.notion-count) {
-            grid-template-rows: auto auto;
-          }
-        }
-        @media (max-width: 1180px) {
-          section.box:has(article.mail) {
-            grid-template-columns: repeat(3, minmax(0, 1fr));
-            grid-template-rows: auto;
-            grid-auto-rows: max-content;
-            overflow-y: auto;
-          }
-          section.box:has(article.mail):has(.notion-count) {
-            grid-template-rows: auto auto;
-          }
-          article.mail {
-            min-height: 102px;
-          }
-        }
-        @media (max-width: 820px) {
-          section.box:has(article.mail) {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-          }
+        @media (max-width: 900px) {
+          .stage { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) minmax(180px, 38%); }
+          .mail-list { grid-template-rows: repeat(5, minmax(72px, 1fr)); overflow: auto; }
         }
         @media (max-width: 540px) {
           h1 {
@@ -697,11 +627,7 @@ PAGE = """
             overflow: hidden;
             text-overflow: ellipsis;
           }
-          section.box:has(article.mail) {
-            grid-template-columns: 1fr;
-            grid-auto-rows: max-content;
-            overflow-y: auto;
-          }
+          .mail-list { grid-template-columns: 1fr; }
           article.mail {
             min-height: max-content;
             padding: 10px 12px;
@@ -761,17 +687,13 @@ PAGE = """
         {% endfor %}
       </div>
       {% endif %}
-      <details>
-        <summary>
-          <span class="when-closed" data-i18n="expand">{{ t.expand }}</span>
-          <span class="when-open" data-i18n="collapse">{{ t.collapse }}</span>
-        </summary>
+      <div class="letter-hold">
         {% if msg.html %}
         <iframe class="letter" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" srcdoc="{{ msg.html }}"></iframe>
         {% else %}
         <pre class="body">{{ msg.text }}</pre>
         {% endif %}
-      </details>
+      </div>
     </article>
     {% endfor %}
   {% endmacro %}
@@ -789,11 +711,19 @@ PAGE = """
     {% set spam_count = block.messages | selectattr('source', 'equalto', 'spam') | list | length %}
     {% if notion_count %}<p class="notion-count">Notion: {{ notion_count }}</p>{% endif %}
     {% if spam_count %}<p class="notion-count" data-spam-count="{{ spam_count }}">{{ t.spam }}: {{ spam_count }}</p>{% endif %}
-    {% if block.messages %}
-      {{ letters(block.messages) }}
-    {% else %}
-      <p class="empty" data-i18n="empty">{{ t.empty }}</p>
-    {% endif %}
+    <div class="stage">
+      <div class="mail-list">
+        {% if block.messages %}
+          {{ letters(block.messages) }}
+        {% else %}
+          <p class="empty" data-i18n="empty">{{ t.empty }}</p>
+        {% endif %}
+      </div>
+      <aside class="read">
+        <p class="read-empty" data-i18n="pick">{{ t.pick }}</p>
+        <div class="read-view" hidden></div>
+      </aside>
+    </div>
   </section>
   {% endfor %}
   {% if results %}
@@ -850,13 +780,29 @@ if (mailForm) {
     else clicked.textContent = clicked.classList.contains("refresh") ? labels.refreshing : labels.opening;
   });
 }
-document.addEventListener("click", function (event) {
-  if (event.target.closest("iframe.letter, pre.body")) return;
-  const summary = event.target.closest("details summary");
-  document.querySelectorAll("details[open]").forEach(function (item) {
-    if (summary && item.contains(summary)) return;
-    item.open = false;
+function showLetter(card) {
+  const stage = card.closest(".stage");
+  if (!stage) return;
+  const view = stage.querySelector(".read-view");
+  const empty = stage.querySelector(".read-empty");
+  const sitting = view.firstElementChild;
+  if (sitting) {
+    const owner = stage.querySelector("article.mail.selected .letter-hold");
+    if (owner) owner.appendChild(sitting);
+  }
+  stage.querySelectorAll("article.mail.selected").forEach(function (item) {
+    item.classList.remove("selected");
   });
+  const letter = card.querySelector(".letter-hold > *");
+  if (letter) view.appendChild(letter);
+  card.classList.add("selected");
+  empty.hidden = true;
+  view.hidden = false;
+}
+document.addEventListener("click", function (event) {
+  const card = event.target.closest("article.mail");
+  if (!card) return;
+  showLetter(card);
 });
 document.querySelectorAll("button.reload-mail").forEach(function (reloadMail) {
   reloadMail.addEventListener("click", function () {
@@ -867,7 +813,7 @@ document.querySelectorAll("button.reload-mail").forEach(function (reloadMail) {
     location.reload();
   });
 });
-const PAGE_SIZE = 20;
+const PAGE_SIZE = 10;
 let mailPage = 0;
 function mailCards() {
   return Array.from(document.querySelectorAll("article.mail"));
@@ -884,6 +830,11 @@ function showMailPage() {
   const next = document.getElementById("page-next");
   if (prev) prev.disabled = mailPage === 0;
   if (next) next.disabled = mailPage >= pages - 1 || items.length === 0;
+  const selected = document.querySelector("article.mail.selected");
+  if (!selected || selected.hidden) {
+    const first = items.find(function (card) { return !card.hidden; });
+    if (first) showLetter(first);
+  }
 }
 const pagePrev = document.getElementById("page-prev");
 const pageNext = document.getElementById("page-next");
@@ -957,37 +908,29 @@ function addLiveCard(msg) {
     });
     article.appendChild(codes);
   }
-  const details = document.createElement("details");
-  const summary = document.createElement("summary");
-  const closed = document.createElement("span");
-  closed.className = "when-closed";
-  closed.dataset.i18n = "expand";
-  closed.textContent = pack.expand;
-  const opened = document.createElement("span");
-  opened.className = "when-open";
-  opened.dataset.i18n = "collapse";
-  opened.textContent = pack.collapse;
-  summary.appendChild(closed);
-  summary.appendChild(opened);
-  details.appendChild(summary);
+  const hold = document.createElement("div");
+  hold.className = "letter-hold";
   if (msg.html) {
     const frame = document.createElement("iframe");
     frame.className = "letter";
     frame.setAttribute("sandbox", "allow-same-origin allow-popups allow-popups-to-escape-sandbox");
     frame.srcdoc = msg.html;
-    details.appendChild(frame);
+    hold.appendChild(frame);
   } else {
     const pre = document.createElement("pre");
     pre.className = "body";
     pre.textContent = msg.text || "";
-    details.appendChild(pre);
+    hold.appendChild(pre);
   }
-  article.appendChild(details);
-  const anchor = box.querySelector(".notion-count") || box.querySelector(".box-head");
-  if (anchor) box.insertBefore(article, anchor.nextSibling);
-  else box.appendChild(article);
+  article.appendChild(hold);
+  const list = box.querySelector(".mail-list");
+  const emptyNote = list && list.querySelector("p.empty");
+  if (emptyNote) emptyNote.remove();
+  if (list && list.firstElementChild) list.insertBefore(article, list.firstElementChild);
+  else if (list) list.appendChild(article);
   mailPage = 0;
   showMailPage();
+  showLetter(article);
 }
 if (document.body.dataset.stream && window.EventSource) {
   const source = new EventSource("/read_code/stream?uuid=" + encodeURIComponent(document.body.dataset.stream));
