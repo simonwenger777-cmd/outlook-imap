@@ -133,19 +133,19 @@ PAGE = """
   <style>
         :root {
           color-scheme: dark;
-          --bg: #070709;
-          --surface: #141418;
+          --bg: #070707;
+          --surface: #141414;
           --surface-2: rgba(255, 255, 255, 0.04);
           --surface-3: rgba(255, 255, 255, 0.085);
           --border: rgba(255, 255, 255, 0.08);
           --border-strong: rgba(255, 255, 255, 0.24);
           --rim: inset 0 1px 0 rgba(255, 255, 255, 0.08);
-          --text: #ececf0;
-          --text-muted: #909098;
-          --text-dim: #62626a;
-          --accent: #f58220;
-          --accent-soft: #fb9e4d;
-          --accent-ink: #120c07;
+          --text: #ececec;
+          --text-muted: #909090;
+          --text-dim: #626262;
+          --accent: #f2f2f2;
+          --accent-soft: #d4d4d4;
+          --accent-ink: #111111;
         }
         * { box-sizing: border-box; }
         html, body {
@@ -190,7 +190,7 @@ PAGE = """
         button.lang.active {
           background: var(--accent);
           color: var(--accent-ink);
-          box-shadow: 0 2px 10px rgba(245, 130, 32, 0.28);
+          box-shadow: 0 2px 10px rgba(255, 255, 255, 0.28);
         }
         main {
           width: 100%;
@@ -315,7 +315,7 @@ PAGE = """
           flex-direction: column;
           border: 1px solid var(--border);
           border-radius: 22px;
-          background: #101013;
+          background: #101010;
           overflow: hidden;
         }
         .read-empty {
@@ -367,13 +367,13 @@ PAGE = """
           font-size: 0.78rem;
           font-weight: 650;
           cursor: pointer;
-          box-shadow: 0 2px 12px rgba(245, 130, 32, 0.22);
+          box-shadow: 0 2px 12px rgba(255, 255, 255, 0.22);
           transition: opacity 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
         }
         button.submit:hover:not(:disabled) {
           opacity: 0.92;
           transform: translateY(-1px);
-          box-shadow: 0 4px 16px rgba(245, 130, 32, 0.34);
+          box-shadow: 0 4px 16px rgba(255, 255, 255, 0.34);
         }
         button.submit:active:not(:disabled) { transform: translateY(0); }
         button.submit:disabled {
@@ -383,7 +383,7 @@ PAGE = """
           cursor: default;
         }
         button:focus-visible, summary:focus-visible, a:focus-visible {
-          outline: 2px solid rgba(245, 130, 32, 0.55);
+          outline: 2px solid rgba(255, 255, 255, 0.55);
           outline-offset: 2px;
         }
         h2 {
@@ -458,12 +458,12 @@ PAGE = """
         }
         article.mail:hover,
         article.mail.selected {
-          border-color: rgba(245, 130, 32, 0.72);
+          border-color: rgba(255, 255, 255, 0.72);
           background: rgba(255, 255, 255, 0.06);
         }
         article.notion {
-          border-color: rgba(245, 130, 32, 0.36);
-          background: rgba(245, 130, 32, 0.045);
+          border-color: rgba(255, 255, 255, 0.36);
+          background: rgba(255, 255, 255, 0.045);
         }
         .badge {
           background: var(--accent);
@@ -514,7 +514,7 @@ PAGE = """
         }
         article.notion .who::before {
           background: var(--accent);
-          box-shadow: 0 0 8px rgba(245, 130, 32, 0.65);
+          box-shadow: 0 0 8px rgba(255, 255, 255, 0.65);
         }
         .who > span:not(.badge):not(.source) {
           min-width: 0;
@@ -570,7 +570,7 @@ PAGE = """
           display: inline-flex;
           align-items: center;
           gap: 6px;
-          border: 1px solid rgba(245, 130, 32, 0.34);
+          border: 1px solid rgba(255, 255, 255, 0.34);
           background: rgba(0, 0, 0, 0.35);
           color: var(--accent-soft);
           border-radius: 999px;
@@ -582,7 +582,7 @@ PAGE = """
         }
         button.chip:hover {
           border-color: var(--accent);
-          background: rgba(245, 130, 32, 0.1);
+          background: rgba(255, 255, 255, 0.1);
         }
         button.chip .chip-value {
           font-family: ui-monospace, Consolas, monospace;
@@ -610,7 +610,7 @@ PAGE = """
           color: var(--accent);
         }
         pre.body {
-          background: #141417;
+          background: #141414;
           color: var(--text);
           filter: none;
           white-space: pre-wrap;
@@ -1261,7 +1261,7 @@ def wrap_html(html_body):
         "<!doctype html><html><head><meta charset='utf-8'>"
         "<base target='_blank'>"
         "<style>body{margin:0;padding:16px;font:15px/1.5 Segoe UI,system-ui,sans-serif;"
-        "color:#1c2430;background:#fff;overflow-wrap:anywhere}"
+        "color:#1a1a1a;background:#fff;overflow-wrap:anywhere}"
         "img{max-width:100%;height:auto} a{color:#1a1a1a}</style></head><body>"
         f"{safe}</body></html>"
     )
