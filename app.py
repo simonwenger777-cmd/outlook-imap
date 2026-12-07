@@ -39,7 +39,6 @@ TEXT = {
         "linking": "Делаем ссылку",
         "link_ready": "Ссылка на почту",
         "copy_link": "копировать ссылку",
-        "reader_note": "Эта ссылка открывает почту. Код копируется кнопкой.",
         "refresh": "Обновить список",
         "prev": "Назад",
         "next": "Дальше",
@@ -65,7 +64,6 @@ TEXT = {
         "linking": "Making link",
         "link_ready": "Mailbox link",
         "copy_link": "copy link",
-        "reader_note": "This link opens the mailbox. Copy a code with the button.",
         "refresh": "Refresh list",
         "prev": "Back",
         "next": "Next",
@@ -726,7 +724,6 @@ PAGE = """
 </div>
 <main>
   <h1 data-i18n="title">{{ t.title }}</h1>
-  {% if reader %}<p class="note" data-i18n="reader_note">{{ t.reader_note }}</p>{% endif %}
   {% if show_form or share_url %}
   <div class="gate">
     {% if show_form %}
