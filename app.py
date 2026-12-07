@@ -601,6 +601,7 @@ PAGE = """
           inset: 0;
           background: rgba(7, 7, 9, 0.92);
           z-index: 40;
+          cursor: pointer;
         }
         details[open] summary {
           position: fixed;
@@ -615,16 +616,16 @@ PAGE = """
         details[open] iframe.letter,
         details[open] pre.body {
           position: fixed;
-          top: 58px;
+          top: 68px;
           left: 50%;
           transform: translateX(-50%);
-          width: min(820px, calc(100vw - 24px));
-          height: calc(100dvh - 80px) !important;
-          max-height: calc(100dvh - 80px);
+          width: min(680px, calc(100vw - 48px));
+          height: min(680px, calc(100dvh - 140px)) !important;
+          max-height: calc(100dvh - 140px);
           z-index: 50;
           border: 1px solid var(--border-strong);
-          border-radius: 24px;
-          box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
+          border-radius: 18px;
+          box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
           filter: none;
         }
         iframe.letter, pre.body {
@@ -849,6 +850,14 @@ if (mailForm) {
     else clicked.textContent = clicked.classList.contains("refresh") ? labels.refreshing : labels.opening;
   });
 }
+document.addEventListener("click", function (event) {
+  if (event.target.closest("iframe.letter, pre.body")) return;
+  const summary = event.target.closest("details summary");
+  document.querySelectorAll("details[open]").forEach(function (item) {
+    if (summary && item.contains(summary)) return;
+    item.open = false;
+  });
+});
 document.querySelectorAll("button.reload-mail").forEach(function (reloadMail) {
   reloadMail.addEventListener("click", function () {
     document.querySelectorAll("button.submit").forEach(function (button) {
