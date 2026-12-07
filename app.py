@@ -1162,6 +1162,8 @@ def add_code(found, seen, raw):
         return
     key = code.lower()
     bare = re.sub(r"[^A-Za-z0-9]", "", code).lower()
+    if re.fullmatch(r"(?:win|wow|arm|aarch|amd|ia|utf|md|sha|base|x)\d{2,4}", bare):
+        return
     if key in seen or bare in seen:
         return
     for index, existing in enumerate(found):
