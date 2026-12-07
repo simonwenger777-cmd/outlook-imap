@@ -347,7 +347,9 @@ PAGE = """
           min-height: 0;
           display: grid;
           grid-template-columns: 1fr 1fr;
-          grid-template-rows: repeat(5, minmax(0, 1fr));
+          grid-template-rows: repeat(5, auto);
+          align-content: start;
+          align-items: start;
           gap: 8px;
           overflow: hidden;
         }
@@ -510,7 +512,7 @@ PAGE = """
           min-height: 0;
           display: flex;
           flex-direction: column;
-          justify-content: center;
+          justify-content: flex-start;
           gap: 3px;
           overflow: hidden;
           box-shadow: var(--rim);
@@ -691,7 +693,7 @@ PAGE = """
         }
         @media (max-width: 900px) {
           .stage { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) minmax(180px, 38%); }
-          .mail-list { grid-template-rows: repeat(5, minmax(72px, 1fr)); overflow: auto; }
+          .mail-list { grid-template-rows: repeat(5, auto); overflow: auto; }
         }
         @media (max-width: 540px) {
           h1 {
