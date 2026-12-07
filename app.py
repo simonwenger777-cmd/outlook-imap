@@ -239,6 +239,51 @@ PAGE = """
           flex-direction: column;
           gap: 6px;
         }
+        body.entry main {
+          justify-content: center;
+          align-items: center;
+        }
+        body.entry h1 {
+          padding-right: 0;
+          text-align: center;
+        }
+        body.entry .gate {
+          width: min(440px, 100%);
+          display: flex;
+          flex-direction: column;
+          align-items: stretch;
+          gap: 12px;
+        }
+        body.entry form.panel {
+          align-self: stretch;
+          width: 100%;
+          padding: 16px;
+          border-radius: 22px;
+          gap: 12px;
+        }
+        body.entry form.panel textarea {
+          min-height: 96px;
+          max-height: 160px;
+          padding: 12px 14px;
+          font-size: 13px;
+        }
+        body.entry .gate .tools { justify-content: center; }
+        body.entry .gate .share { text-align: center; }
+        body.entry form.panel button.submit {
+          min-width: 148px;
+          padding: 8px 20px;
+        }
+        form.panel.dock {
+          position: absolute;
+          width: 1px;
+          height: 1px;
+          margin: 0;
+          padding: 0;
+          overflow: hidden;
+          border: 0;
+          opacity: 0;
+          pointer-events: none;
+        }
         form.panel textarea {
           min-height: 42px;
           max-height: 72px;
@@ -662,7 +707,7 @@ PAGE = """
       
   </style>
 </head>
-<body data-copied="{{ t.copied }}" data-copy="{{ t['copy'] }}" data-opening="{{ t.opening }}" data-linking="{{ t.linking }}" data-refreshing="{{ t.refreshing }}"{% if stream_id %} data-stream="{{ stream_id }}"{% endif %}>
+<body class="{% if show_form and not results %}entry{% endif %}" data-copied="{{ t.copied }}" data-copy="{{ t['copy'] }}" data-opening="{{ t.opening }}" data-linking="{{ t.linking }}" data-refreshing="{{ t.refreshing }}"{% if stream_id %} data-stream="{{ stream_id }}"{% endif %}>
 <div class="langs">
   <button type="button" class="lang{% if lang == 'ru' %} active{% endif %}" data-lang="ru">RU</button>
   <button type="button" class="lang{% if lang == 'en' %} active{% endif %}" data-lang="en">EN</button>
@@ -670,24 +715,33 @@ PAGE = """
 <main>
   <h1 data-i18n="title">{{ t.title }}</h1>
   {% if reader %}<p class="note" data-i18n="reader_note">{{ t.reader_note }}</p>{% endif %}
-  {% if show_form %}
-  <form class="panel" method="post" id="mail-form">
-    <input type="hidden" name="lang" value="{{ lang }}">
-    <textarea id="accounts" name="accounts" data-i18n-placeholder="placeholder" placeholder="{{ t.placeholder }}" required>{{ accounts }}</textarea>
-    <div class="tools">
-      <button class="submit" type="submit" name="action" value="open" data-i18n="open">{{ t.open }}</button>
-      <button class="submit" type="submit" name="action" value="link" data-i18n="link">{{ t.link }}</button>
-    </div>
-  </form>
-  {% endif %}
-  {% if share_url %}
-  <section class="box">
-    <h2 data-i18n="link_ready">{{ t.link_ready }}</h2>
-    <a class="share" href="{{ share_url }}">{{ share_url }}</a>
-    <div class="tools">
-      <button type="button" class="submit refresh" data-code="{{ share_url }}" data-i18n="copy_link" onclick="copyCode(this)">{{ t.copy_link }}</button>
-    </div>
-  </section>
+  {% if show_form or share_url %}
+  <div class="gate">
+    {% if show_form %}
+    <form class="panel{% if results %} dock{% endif %}" method="post" action="{{ '/link' if link_mode else '/' }}" id="mail-form">
+      <input type="hidden" name="lang" value="{{ lang }}">
+      <textarea id="accounts" name="accounts" data-i18n-placeholder="placeholder" placeholder="{{ t.placeholder }}" required>{{ accounts }}</textarea>
+      {% if not results %}
+      <div class="tools">
+        {% if link_mode %}
+        <button class="submit" type="submit" name="action" value="link" data-i18n="link">{{ t.link }}</button>
+        {% else %}
+        <button class="submit" type="submit" name="action" value="open" data-i18n="open">{{ t.open }}</button>
+        {% endif %}
+      </div>
+      {% endif %}
+    </form>
+    {% endif %}
+    {% if share_url %}
+    <section class="box">
+      <h2 data-i18n="link_ready">{{ t.link_ready }}</h2>
+      <a class="share" href="{{ share_url }}">{{ share_url }}</a>
+      <div class="tools">
+        <button type="button" class="submit refresh" data-code="{{ share_url }}" data-i18n="copy_link" onclick="copyCode(this)">{{ t.copy_link }}</button>
+      </div>
+    </section>
+    {% endif %}
+  </div>
   {% endif %}
   {% macro letters(items) %}
     {% for msg in items %}
@@ -2021,7 +2075,7 @@ def load_results(lines, quick=False):
     return results
 
 
-def page_response(lang, accounts_text, results, share_url, show_form, reader, stream_id=""):
+def page_response(lang, accounts_text, results, share_url, show_form, reader, stream_id="", link_mode=False):
     response = make_response(render_template_string(
         PAGE,
         accounts=accounts_text,
@@ -2033,6 +2087,7 @@ def page_response(lang, accounts_text, results, share_url, show_form, reader, st
         show_form=show_form,
         reader=reader,
         stream_id=stream_id,
+        link_mode=link_mode,
     ))
     response.set_cookie("lang", lang, max_age=60 * 60 * 24 * 365, samesite="Lax")
     return response
@@ -2249,16 +2304,27 @@ def index():
         if request.method == "POST":
             accounts_text = request.form.get("accounts") or ""
             lines = valid_lines(accounts_text)
-            if request.form.get("action") == "link":
-                token = publish_lines(lines)
-                if token:
-                    share_url = url_for("read_code", uuid=token, _external=True)
-            else:
-                results = load_results(lines)
+            results = load_results(lines)
     except Exception:
         results = []
         share_url = ""
     return page_response(lang, accounts_text, results, share_url, True, False)
+
+
+@app.route("/link", methods=["GET", "POST"])
+def make_link():
+    lang = request_lang()
+    accounts_text = ""
+    share_url = ""
+    try:
+        if request.method == "POST":
+            accounts_text = request.form.get("accounts") or ""
+            token = publish_lines(valid_lines(accounts_text))
+            if token:
+                share_url = url_for("read_code", uuid=token, _external=True)
+    except Exception:
+        share_url = ""
+    return page_response(lang, accounts_text, [], share_url, True, False, link_mode=True)
 
 
 @app.get("/read_code")
