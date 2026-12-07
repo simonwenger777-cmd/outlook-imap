@@ -174,6 +174,9 @@ PAGE = """
     }
     button.submit:disabled { background: #8a8a8a; cursor: default; }
     h2 { margin: 2px 4px 4px; font-size: 1rem; font-weight: 600; }
+    .box-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .box-head h2 { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+    .box-head button.submit { margin-top: 0; padding: 8px 16px; flex: none; }
     p.empty { margin: 10px 6px 4px; color: #6d6d6d; }
     .tools { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 14px; }
     .tools button.submit { margin-top: 0; }
@@ -268,15 +271,6 @@ PAGE = """
     </div>
   </section>
   {% endif %}
-  {% if results or reader %}
-  <div class="tools">
-    {% if reader %}
-    <button type="button" class="submit refresh" id="reload-mail" data-i18n="refresh">{{ t.refresh }}</button>
-    {% elif show_form %}
-    <button class="submit refresh" type="submit" form="mail-form" name="action" value="open" data-i18n="refresh">{{ t.refresh }}</button>
-    {% endif %}
-  </div>
-  {% endif %}
   {% macro letters(items) %}
     {% for msg in items %}
     <article class="mail{% if msg.notion %} notion{% endif %}">
@@ -315,7 +309,14 @@ PAGE = """
   {% endmacro %}
   {% for block in results %}
   <section class="box">
-    <h2>{{ block.email }}</h2>
+    <div class="box-head">
+      <h2>{{ block.email }}</h2>
+      {% if reader %}
+      <button type="button" class="submit refresh reload-mail" data-i18n="refresh">{{ t.refresh }}</button>
+      {% elif show_form %}
+      <button class="submit refresh" type="submit" form="mail-form" name="action" value="open" data-i18n="refresh">{{ t.refresh }}</button>
+      {% endif %}
+    </div>
     {% set notion_count = block.messages | selectattr('notion') | list | length %}
     {% set spam_count = block.messages | selectattr('source', 'equalto', 'spam') | list | length %}
     {% if notion_count %}<p class="notion-count">Notion: {{ notion_count }}</p>{% endif %}
@@ -383,14 +384,15 @@ if (mailForm) {
     else clicked.textContent = clicked.classList.contains("refresh") ? labels.refreshing : labels.opening;
   });
 }
-const reloadMail = document.getElementById("reload-mail");
-if (reloadMail) {
+document.querySelectorAll("button.reload-mail").forEach(function (reloadMail) {
   reloadMail.addEventListener("click", function () {
-    reloadMail.disabled = true;
+    document.querySelectorAll("button.submit").forEach(function (button) {
+      button.disabled = true;
+    });
     reloadMail.textContent = document.body.dataset.refreshing;
     location.reload();
   });
-}
+});
 const I18N = {{ texts|tojson }};
 function applyLang(lang) {
   const pack = I18N[lang] || I18N.ru;
