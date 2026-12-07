@@ -7,8 +7,10 @@ import json
 import os
 import poplib
 import re
+import socket
 import threading
 from pathlib import Path
+from queue import Empty, Queue
 import time
 import uuid
 import zlib
@@ -21,7 +23,7 @@ from urllib.parse import quote
 import psycopg
 import requests
 from cryptography.fernet import Fernet, InvalidToken
-from flask import Flask, g, make_response, render_template_string, request, url_for
+from flask import Flask, Response, g, make_response, render_template_string, request, url_for
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 app = Flask(__name__)
@@ -40,6 +42,8 @@ TEXT = {
         "copy_link": "копировать ссылку",
         "reader_note": "Эта ссылка открывает почту. Код копируется кнопкой.",
         "refresh": "Обновить список",
+        "prev": "Назад",
+        "next": "Дальше",
         "refreshing": "Обновляем",
         "copy": "копировать",
         "copied": "скопировано",
@@ -64,6 +68,8 @@ TEXT = {
         "copy_link": "copy link",
         "reader_note": "This link opens the mailbox. Copy a code with the button.",
         "refresh": "Refresh list",
+        "prev": "Back",
+        "next": "Next",
         "refreshing": "Refreshing",
         "copy": "copy",
         "copied": "copied",
@@ -191,7 +197,7 @@ PAGE = """
           max-width: 1540px;
           height: 100dvh;
           margin: 0 auto;
-          padding: clamp(10px, 1.3vh, 16px) clamp(12px, 1.6vw, 22px);
+          padding: clamp(10px, 1.3vh, 16px) clamp(12px, 1.6vw, 22px) 68px;
           display: flex;
           flex-direction: column;
           gap: 10px;
@@ -262,13 +268,13 @@ PAGE = """
           flex: 1;
           min-height: 0;
           display: grid;
-          grid-template-columns: repeat(4, minmax(0, 1fr));
-          grid-template-rows: auto repeat(5, minmax(0, 1fr));
+          grid-template-columns: repeat(5, minmax(0, 1fr));
+          grid-template-rows: auto repeat(4, minmax(0, 1fr));
           gap: 9px;
           overflow: hidden;
         }
         section.box:has(article.mail):has(.notion-count) {
-          grid-template-rows: auto auto repeat(5, minmax(0, 1fr));
+          grid-template-rows: auto auto repeat(4, minmax(0, 1fr));
         }
         section.box:has(article.mail) > .box-head,
         section.box:has(article.mail) > .notion-count,
@@ -342,6 +348,33 @@ PAGE = """
         .tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
         .tools button.submit { margin-top: 0; }
         button.refresh { margin-top: 0; white-space: nowrap; }
+        .pager {
+          position: fixed;
+          left: 50%;
+          bottom: 14px;
+          transform: translateX(-50%);
+          display: flex;
+          gap: 12px;
+          z-index: 20;
+        }
+        button.page-btn {
+          width: 44px;
+          height: 44px;
+          border: 0;
+          border-radius: 50%;
+          background: var(--accent);
+          color: var(--accent-ink);
+          font: inherit;
+          font-size: 1.35rem;
+          font-weight: 700;
+          line-height: 1;
+          cursor: pointer;
+        }
+        button.page-btn:disabled {
+          background: var(--surface-3);
+          color: var(--text-dim);
+          cursor: default;
+        }
         a.share {
           display: block;
           margin: 6px 4px 0;
@@ -678,7 +711,7 @@ PAGE = """
       
   </style>
 </head>
-<body data-copied="{{ t.copied }}" data-copy="{{ t['copy'] }}" data-opening="{{ t.opening }}" data-linking="{{ t.linking }}" data-refreshing="{{ t.refreshing }}">
+<body data-copied="{{ t.copied }}" data-copy="{{ t['copy'] }}" data-opening="{{ t.opening }}" data-linking="{{ t.linking }}" data-refreshing="{{ t.refreshing }}"{% if stream_id %} data-stream="{{ stream_id }}"{% endif %}>
 <div class="langs">
   <button type="button" class="lang{% if lang == 'ru' %} active{% endif %}" data-lang="ru">RU</button>
   <button type="button" class="lang{% if lang == 'en' %} active{% endif %}" data-lang="en">EN</button>
@@ -707,7 +740,7 @@ PAGE = """
   {% endif %}
   {% macro letters(items) %}
     {% for msg in items %}
-    <article class="mail{% if msg.notion %} notion{% endif %}">
+    <article class="mail{% if msg.notion %} notion{% endif %}" data-uid="{{ msg.uid }}">
       <div class="who">
         {% if msg.notion %}<span class="badge">Notion</span>{% endif %}
         <strong class="from">{{ msg.from_name or msg.from_addr or msg.from }}</strong>
@@ -762,6 +795,12 @@ PAGE = """
     {% endif %}
   </section>
   {% endfor %}
+  {% if results %}
+  <nav class="pager">
+    <button type="button" class="page-btn" id="page-prev" aria-label="{{ t.prev }}">‹</button>
+    <button type="button" class="page-btn" id="page-next" aria-label="{{ t.next }}">›</button>
+  </nav>
+  {% endif %}
 </main>
 <script>
 async function copyCode(btn) {
@@ -819,6 +858,135 @@ document.querySelectorAll("button.reload-mail").forEach(function (reloadMail) {
     location.reload();
   });
 });
+const PAGE_SIZE = 20;
+let mailPage = 0;
+function mailCards() {
+  return Array.from(document.querySelectorAll("article.mail"));
+}
+function showMailPage() {
+  const items = mailCards();
+  const pages = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
+  if (mailPage > pages - 1) mailPage = pages - 1;
+  if (mailPage < 0) mailPage = 0;
+  items.forEach(function (card, index) {
+    card.hidden = index < mailPage * PAGE_SIZE || index >= (mailPage + 1) * PAGE_SIZE;
+  });
+  const prev = document.getElementById("page-prev");
+  const next = document.getElementById("page-next");
+  if (prev) prev.disabled = mailPage === 0;
+  if (next) next.disabled = mailPage >= pages - 1 || items.length === 0;
+}
+const pagePrev = document.getElementById("page-prev");
+const pageNext = document.getElementById("page-next");
+if (pagePrev) pagePrev.addEventListener("click", function () { mailPage -= 1; showMailPage(); });
+if (pageNext) pageNext.addEventListener("click", function () { mailPage += 1; showMailPage(); });
+showMailPage();
+function addLiveCard(msg) {
+  let box = null;
+  document.querySelectorAll("section.box").forEach(function (section) {
+    const title = section.querySelector(".box-head h2");
+    if (title && title.textContent === msg.email) box = section;
+  });
+  if (!box) return;
+  const uid = msg.uid || "";
+  if (uid && box.querySelector("article[data-uid='" + CSS.escape(uid) + "']")) return;
+  const empty = box.querySelector("p.empty");
+  if (empty) empty.remove();
+  const article = document.createElement("article");
+  article.className = "mail" + (msg.notion ? " notion" : "");
+  article.dataset.uid = uid;
+  const who = document.createElement("div");
+  who.className = "who";
+  if (msg.notion) {
+    const badge = document.createElement("span");
+    badge.className = "badge";
+    badge.textContent = "Notion";
+    who.appendChild(badge);
+  }
+  const from = document.createElement("strong");
+  from.className = "from";
+  from.textContent = msg.from || msg.addr || "";
+  who.appendChild(from);
+  if (msg.addr) {
+    const addr = document.createElement("span");
+    addr.textContent = msg.addr;
+    who.appendChild(addr);
+  }
+  const time = document.createElement("time");
+  time.textContent = msg.date || "";
+  who.appendChild(time);
+  article.appendChild(who);
+  const heading = document.createElement("h3");
+  heading.textContent = msg.subject || "";
+  article.appendChild(heading);
+  if (msg.preview) {
+    const preview = document.createElement("p");
+    preview.className = "preview";
+    preview.textContent = msg.preview;
+    article.appendChild(preview);
+  }
+  const pack = currentPack();
+  if (msg.codes && msg.codes.length) {
+    const codes = document.createElement("div");
+    codes.className = "codes";
+    msg.codes.forEach(function (code) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "chip";
+      button.dataset.code = code;
+      button.addEventListener("click", function () { copyCode(button); });
+      const value = document.createElement("span");
+      value.className = "chip-value";
+      value.textContent = code;
+      const action = document.createElement("span");
+      action.className = "chip-action";
+      action.dataset.i18n = "copy";
+      action.textContent = pack.copy;
+      button.appendChild(value);
+      button.appendChild(action);
+      codes.appendChild(button);
+    });
+    article.appendChild(codes);
+  }
+  const details = document.createElement("details");
+  const summary = document.createElement("summary");
+  const closed = document.createElement("span");
+  closed.className = "when-closed";
+  closed.dataset.i18n = "expand";
+  closed.textContent = pack.expand;
+  const opened = document.createElement("span");
+  opened.className = "when-open";
+  opened.dataset.i18n = "collapse";
+  opened.textContent = pack.collapse;
+  summary.appendChild(closed);
+  summary.appendChild(opened);
+  details.appendChild(summary);
+  if (msg.html) {
+    const frame = document.createElement("iframe");
+    frame.className = "letter";
+    frame.setAttribute("sandbox", "allow-same-origin allow-popups allow-popups-to-escape-sandbox");
+    frame.srcdoc = msg.html;
+    details.appendChild(frame);
+  } else {
+    const pre = document.createElement("pre");
+    pre.className = "body";
+    pre.textContent = msg.text || "";
+    details.appendChild(pre);
+  }
+  article.appendChild(details);
+  const anchor = box.querySelector(".notion-count") || box.querySelector(".box-head");
+  if (anchor) box.insertBefore(article, anchor.nextSibling);
+  else box.appendChild(article);
+  mailPage = 0;
+  showMailPage();
+}
+if (document.body.dataset.stream && window.EventSource) {
+  const source = new EventSource("/read_code/stream?uuid=" + encodeURIComponent(document.body.dataset.stream));
+  source.onmessage = function (event) {
+    try { addLiveCard(JSON.parse(event.data)); } catch (err) {}
+  };
+  source.addEventListener("stop", function () { source.close(); });
+}
 const I18N = {{ texts|tojson }};
 function applyLang(lang) {
   const pack = I18N[lang] || I18N.ru;
@@ -1875,7 +2043,7 @@ def load_results(lines, quick=False):
     return results
 
 
-def page_response(lang, accounts_text, results, share_url, show_form, reader):
+def page_response(lang, accounts_text, results, share_url, show_form, reader, stream_id=""):
     response = make_response(render_template_string(
         PAGE,
         accounts=accounts_text,
@@ -1886,6 +2054,7 @@ def page_response(lang, accounts_text, results, share_url, show_form, reader):
         share_url=share_url,
         show_form=show_form,
         reader=reader,
+        stream_id=stream_id,
     ))
     response.set_cookie("lang", lang, max_age=60 * 60 * 24 * 365, samesite="Lax")
     return response
@@ -1904,7 +2073,7 @@ def check_account(account, quick=False):
     spam = []
     recovery = []
     try:
-        inbox, spam = outlook_messages(account, 5 if quick else 20, quick=quick)
+        inbox, spam = outlook_messages(account, 20, quick=quick)
         inbox = stamp(inbox, "outlook")
         spam = stamp(spam, "spam")
     except Exception:
@@ -1923,9 +2092,173 @@ def check_account(account, quick=False):
     return {"email": account["email"], "messages": notion + rest}
 
 
+def message_event(account, item):
+    return {
+        "email": account["email"],
+        "from": item.get("from_name") or item.get("from") or "",
+        "addr": item.get("from_addr") or "",
+        "subject": item.get("subject") or "",
+        "preview": item.get("preview") or "",
+        "date": item.get("date") or "",
+        "codes": item.get("codes") or [],
+        "notion": bool(item.get("notion")),
+        "html": item.get("html") or "",
+        "text": item.get("text") or "",
+        "uid": item.get("uid") or "",
+    }
+
+
+def exists_count(line):
+    match = re.search(rb"\*\s+(\d+)\s+EXISTS", line or b"")
+    return int(match.group(1)) if match else None
+
+
+def open_outlook_imap(account):
+    tokens = []
+    if account.get("live"):
+        live_token = live_token_for(account)
+        if live_token:
+            tokens.append(live_token)
+    token = access_token_for(account)
+    if token and token not in tokens:
+        tokens.append(token)
+    for auth_token in tokens:
+        auth = f"user={account['email']}\x01auth=Bearer {auth_token}\x01\x01".encode()
+        for host in OUTLOOK_HOSTS:
+            imap = None
+            try:
+                imap = imaplib.IMAP4_SSL(host, 993, timeout=15)
+                imap.authenticate("XOAUTH2", lambda _: auth)
+                if getattr(imap, "sock", None) is not None:
+                    imap.sock.settimeout(12)
+                return imap
+            except Exception:
+                close_imap(imap)
+    return None
+
+
+def imap_idle(imap, timeout):
+    tag = imap._new_tag()
+    if isinstance(tag, str):
+        tag = tag.encode()
+    imap.sock.settimeout(timeout)
+    imap.send(tag + b" IDLE\r\n")
+    hello = imap.readline()
+    if not hello.startswith(b"+"):
+        return "dead"
+    result = "timeout"
+    try:
+        while True:
+            line = imap.readline()
+            if not line:
+                result = "dead"
+                break
+            count = exists_count(line)
+            if count is not None:
+                result = count
+                break
+            if b"BYE" in line:
+                result = "dead"
+                break
+    except (socket.timeout, TimeoutError, OSError):
+        result = "timeout"
+    try:
+        imap.sock.settimeout(12)
+        imap.send(b"DONE\r\n")
+        while True:
+            line = imap.readline()
+            if not line or line.startswith(tag):
+                break
+    except Exception:
+        return "dead"
+    return result
+
+
+def publish_new_mail(imap, account, last, count, lang):
+    if count <= last:
+        return last
+    numbers = [str(num).encode() for num in range(last + 1, count + 1)]
+    with app.app_context():
+        g.lang = lang
+        for message in fetch_ids(imap, numbers):
+            yield message_event(account, present_message(message))
+    return count
+
+
+def idle_inbox(imap, account, events, stop, lang):
+    status, data = imap.select("INBOX", readonly=True)
+    if status != "OK":
+        return
+    if b"IDLE" not in getattr(imap, "capabilities", ()):
+        return
+    last = mailbox_count(data)
+    while not stop.is_set():
+        result = imap_idle(imap, 25)
+        if stop.is_set() or result == "dead":
+            return
+        if not isinstance(result, int):
+            continue
+        for event in publish_new_mail(imap, account, last, result, lang):
+            events.put(event)
+        last = result
+
+
+def watch_account(account, events, stop, lang):
+    while not stop.is_set():
+        imap = None
+        try:
+            imap = open_outlook_imap(account)
+            if imap is None:
+                return
+            idle_inbox(imap, account, events, stop, lang)
+        except Exception:
+            pass
+        finally:
+            close_imap(imap)
+        if stop.wait(15):
+            return
+
+
 @app.get("/health")
 def health():
     return {"ok": True}
+
+
+@app.get("/read_code/stream")
+def read_code_stream():
+    lang = request_lang()
+    lines = lines_for_token(request.args.get("uuid") or "")
+    if not lines:
+        return ("", 204)
+
+    def generate():
+        events = Queue()
+        stop = threading.Event()
+        for line in lines:
+            try:
+                account = parse_account(line)
+            except ValueError:
+                continue
+            threading.Thread(
+                target=watch_account, args=(account, events, stop, lang), daemon=True
+            ).start()
+        yield "retry: 15000\n\n"
+        try:
+            while True:
+                try:
+                    item = events.get(timeout=20)
+                except Empty:
+                    yield ": ping\n\n"
+                    continue
+                yield "data: " + json.dumps(item, ensure_ascii=False) + "\n\n"
+        finally:
+            stop.set()
+
+    return Response(
+        generate(),
+        mimetype="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @app.route("/", methods=["GET", "POST"])
@@ -1964,7 +2297,7 @@ def read_code():
         results = []
     if not lines:
         return page_response(lang, "", [], "", True, False)
-    return page_response(lang, "", results, request.url, False, True)
+    return page_response(lang, "", results, request.url, False, True, request.args.get("uuid") or "")
 
 
 if __name__ == "__main__":
